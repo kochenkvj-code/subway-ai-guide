@@ -67,3 +67,15 @@ test('diagnostics tolerate absent/nonstring messages and bound response text wit
   assert.equal((await get(req('station=0154&toCode=0202'))).status,422);assert.ok(logs[0][1].upstreamMessage.length<=300);
  }
 });
+
+test('gateway envelopes expose only sanitized diagnostic fields in server logs',async()=>{
+ const logs=[],secret='fixture-secret+/%';
+ const get=await handler(async()=>Response.json({response:{header:{resultCode:'22',resultMsg:'LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR '+secret}},serviceKey:secret,body:{privateText:'must-not-log',rows:[{message:'must-not-log-array'}]}}),secret,logs);
+ const response=await get(req('station=0154&toCode=0202'));
+ assert.equal(response.status,422);assert.equal((await response.json()).code,'METRO_UNKNOWN');
+ const diagnostic=logs[0][1];
+ assert.ok(diagnostic.gatewayFields.some(x=>x.path==='response.header.resultCode'&&x.value==='22'));
+ assert.ok(diagnostic.gatewayFields.some(x=>x.value.includes('LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR')));
+ const text=JSON.stringify(logs);assert.equal(text.includes(secret),false);assert.equal(text.includes('must-not-log'),false);
+ assert.ok(diagnostic.gatewayFields.length<=15);assert.ok(diagnostic.responseShape.length<=30);
+});

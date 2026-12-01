@@ -181,15 +181,34 @@ export async function GET(request) {
     const diagnosticHeader = data?.header;
     const rawMessage = [diagnosticHeader?.resultMsg, diagnosticHeader?.resultMessage,
       diagnosticHeader?.message].find(value => typeof value === 'string') || '';
-    let upstreamMessage = rawMessage;
+    const sanitize = value => {
+    let upstreamMessage = String(value);
     for (const secret of [key, encodeURIComponent(key)]) {
       if (secret) upstreamMessage = upstreamMessage.split(secret).join('[redacted]');
     }
-    upstreamMessage = upstreamMessage.replace(/https?:\/\/\S+/gi, '[url removed]')
+    return upstreamMessage.replace(/https?:\/\/\S+/gi, '[url removed]')
       .replace(/serviceKey\s*[=:]\s*[^\s&,;]+/gi, 'serviceKey=[redacted]')
       .replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 300);
+    };
+    // Gateway failures may use a different envelope from provider responses.
+    // Log only bounded diagnostic fields, never the raw body or request URL.
+    const gatewayFields = [];
+    const responseShape = [];
+    const diagnosticField = /^(resultCode|resultMsg|resultMessage|returnReasonCode|returnAuthMsg|errMsg|errCd|errorCode|errorMessage|message|code|status|statusCode|error)$/i;
+    const inspect = (value, path = '', depth = 0) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || depth > 3) return;
+      for (const [name, field] of Object.entries(value).slice(0, 20)) {
+        const fieldPath = path ? path + '.' + name : name;
+        if (depth < 2 && responseShape.length < 30) responseShape.push(sanitize(fieldPath).slice(0, 120));
+        if (diagnosticField.test(name) && (typeof field === 'string' || typeof field === 'number') && gatewayFields.length < 15) {
+          gatewayFields.push({path: sanitize(fieldPath).slice(0, 120), value: sanitize(field)});
+        } else if (depth < 3) inspect(field, fieldPath, depth + 1);
+      }
+    };
+    inspect(data);
     console.warn('[official-route-upstream-error]', {
-      resultCode, upstreamMessage, httpStatus: upstream.status,
+      resultCode, upstreamMessage: sanitize(rawMessage), httpStatus: upstream.status,
+      responseShape, gatewayFields,
       hasDeparture: Boolean(qs.get('dptreStn')), hasArrival: Boolean(qs.get('arvlStn')),
       stationValueType: qs.get('stationValueType'),
     });
