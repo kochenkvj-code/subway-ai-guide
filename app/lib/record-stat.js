@@ -139,7 +139,7 @@ async function sendEvent(id) {
     flushQueue();
   }
 }
-export async function recordStat(event_type,event_name,language,context=null,question=null) {
+export async function recordStat(event_type,event_name,language,context=null,question=null,eventId=null) {
   if(typeof window==="undefined")return;
   try {
     initializeQueue();
@@ -150,7 +150,9 @@ export async function recordStat(event_type,event_name,language,context=null,que
     const occurred_at=new Date(lastEventTime).toISOString();
     const identity=await trackingIdentity();
     if(!identity||isAnalyticsExcluded()||pendingEvents.size>=MAX_PENDING)return;
-    const event_id=window.crypto.randomUUID();
+    // The first successful conversation uses its room UUID so reconnects and
+    // creator tabs share the existing server's event_id deduplication.
+    const event_id=event_type==='ui_action'&&event_name==='interpreter_conversation_started'&&UUID.test(eventId||'')?eventId:window.crypto.randomUUID();
     const body=JSON.stringify({event_id,event_type,event_name,language,...identity,context,
       question:(event_type==="ai_question"||event_type==="route_search"&&event_name==="request")&&typeof question==="string"?question.trim().slice(0,500):null,
       occurred_at});

@@ -12,6 +12,7 @@ import {getStationByCode} from '../lib/station-master';
 import {interpreterViewport} from './viewport';
 import {createInterpreterVoice,createInterpreterOutbox,interpreterVoiceError} from '../lib/interpreter-voice';
 import {voiceCopy} from './voice-copy';
+import {recordStat} from '../lib/record-stat';
 import './interpreter.css';
 
 const API='/api/interpreter-test';
@@ -253,6 +254,15 @@ export default function InterpreterTestPage(){
  useEffect(()=>{
   if(mode==='room'&&room?.role==='staff'&&room.guestJoined)setShowQr(false);
  },[mode,room?.role,room?.guestJoined]);
+ const conversationTracked=useRef(new Set());
+ useEffect(()=>{
+  // Only the room creator records usage; guest-first speech also counts.
+  // Guidance cards, recognition drafts and failed sends are not conversations.
+  if(mode!=='room'||room?.role!=='staff'||!room.id||conversationTracked.current.has(room.id))return;
+  if(!messages.some(m=>(!m.type||m.type==='text')&&typeof m.original==='string'&&m.original.trim()&&typeof m.translated==='string'&&m.translated.trim()))return;
+  conversationTracked.current.add(room.id);
+  void recordStat('ui_action','interpreter_conversation_started',room.staffLang,null,null,room.id);
+ },[mode,room?.id,room?.role,room?.staffLang,messages]);
  useEffect(()=>{
   if(!inviteLink||!showQr)return;
   let active=true;
@@ -304,6 +314,7 @@ export default function InterpreterTestPage(){
    roomRef.current=result.room.id;setRoom(result.room);setToken(result.token);
    setInvite(result.invite);setShowQr(true);setMode('room');setMessages([]);
    saveSession(result.room,result.token,result.invite);
+   void recordStat('ui_action','interpreter_room_created',entryLang);
   }catch(e){sayError(e);}finally{setBusy(false);}
  }
  async function join(){

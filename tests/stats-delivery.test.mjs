@@ -58,3 +58,12 @@ test('route request sends the entered destination, whereas route outcomes and vi
  assert.equal(f.calls[2].context,'station:0154');
  assert.equal(f.calls[3].context,'station:0155');
 });
+
+test('conversation retries and reloads use the room UUID without conversation text',async()=>{
+ const id='22222222-2222-4222-8222-222222222222';
+ const f=await fixture([503,204]);
+ await f.record('ui_action','interpreter_conversation_started','ko',null,'PRIVATE',id);await f.settle();await f.fire('online');
+ assert.equal(f.calls.length,2);assert.equal(f.calls[0].event_id,id);assert.deepEqual(f.calls[0],f.calls[1]);assert.equal(f.calls[0].question,null);
+ const reloaded=await fixture();await reloaded.record('ui_action','interpreter_conversation_started','ko',null,null,id);await reloaded.settle();assert.equal(reloaded.calls[0].event_id,id);
+ await reloaded.record('ui_action','interpreter_open','ko',null,null,id);await reloaded.settle();assert.notEqual(reloaded.calls[1].event_id,id);
+});

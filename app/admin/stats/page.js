@@ -153,7 +153,7 @@ export default function StatsPage() {
         <p style={{fontSize:12,color:"#687c82"}}>방문 수는 브라우저 ID가 있는 신규 기록 기준이며 실제 사람 수와 다를 수 있습니다. 과거 미확인 기록은 제외합니다.</p>
         <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,440px),1fr))",gap:14}}>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>빠른 안내 메뉴별 이용량</h2>{chart(stats.counts,names)}</div>
-          <div style={card} role="region" aria-label="세부 기능 이용 통계"><h2 style={{fontSize:16,marginTop:0}}>세부 기능 이용 통계</h2>{chart(stats.actions,UI_ACTION_LABELS)}<p style={{fontSize:11,color:"#687c82",marginBottom:0}}>선택한 기간의 사용자 클릭만 집계합니다. 자동 선택·갱신은 제외하며, 수집 시작 전 기록은 포함되지 않습니다.</p></div>
+          <div style={card} role="region" aria-label="세부 기능 이용 통계"><h2 style={{fontSize:16,marginTop:0}}>세부 기능 이용 통계</h2>{chart(stats.actions,UI_ACTION_LABELS)}<p style={{fontSize:11,color:"#687c82",marginBottom:0}}>선택한 기간의 버튼 조작과 통역 이용을 집계합니다. 통역 시작은 방 생성 성공, 실제 대화 시작은 방별 첫 번역·전송 성공 기준입니다. 자동 선택·갱신은 제외하며, 수집 시작 전 기록은 포함되지 않습니다.</p></div>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>시설별 안내 선택</h2>{chart(stats.facilities,FACILITY_LABELS)}<p style={{fontSize:11,color:"#687c82",marginBottom:0}}>세부 수집 시작 이후 기록입니다. 빠른 안내 메뉴 클릭 수와 별도로 집계합니다.</p></div>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>언어별 이용 이벤트</h2>{chart(stats.languages,langs)}</div>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>날짜별 이벤트 추이</h2>{timeline(stats.dates)}</div>
