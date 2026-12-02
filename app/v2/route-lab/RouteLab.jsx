@@ -10,6 +10,15 @@ import './route-lab.css';
 import RouteResult,{COPY,EXAMPLES,RESULT_ACTIONS,normalizeStation,lineColor,normalizeLine,lineName,stationLabel,matchesForQuery,buildRouteUrl} from './RouteResult';
 import RouteShareButton from './RouteShareButton';
 
+const ROUTE_MAINTENANCE_START=Date.parse('2026-12-02T10:00:00+09:00');
+const ROUTE_MAINTENANCE_END=Date.parse('2026-12-02T18:00:00+09:00');
+const ROUTE_MAINTENANCE_COPY={
+ ko:{error:'서울교통공사 서버 내부 오류입니다.',reason:'최단경로이동정보 Open API 관련 그래프 DB 점검 및 정비 작업',time:'점검 예정 시간: 12. 2. 10:00~18:00'},
+ en:{error:'Seoul Metro server internal error.',reason:'Graph database inspection and maintenance for the Shortest Route Information Open API',time:'Scheduled maintenance: Dec 2, 10:00–18:00 (KST)'},
+ ja:{error:'ソウル交通公社のサーバー内部エラーです。',reason:'最短経路移動情報 Open API に関するグラフDBの点検・整備作業',time:'点検予定時間：12月2日 10:00～18:00（韓国時間）'},
+ zh:{error:'首尔交通公社服务器内部错误。',reason:'最短路径移动信息 Open API 相关图数据库检查及维护作业',time:'计划维护时间：12月2日 10:00～18:00（韩国时间）'}
+};
+
 export default function UnifiedRouteLab({embedded=false,stationContext=null,language='ko',active=true,onNavigationStep=null,deliveryContext=null,routeRequest=null,navigationSnapshot=null}){
  const [standaloneLang,setStandaloneLang]=useState('ko'),[originCode,setOriginCode]=useState(stationContext?.stationCode||'0154');
  const [resultLang,setResultLang]=useState(language),[routeProof,setRouteProof]=useState(null),[placeProof,setPlaceProof]=useState(null);
@@ -19,6 +28,23 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
  const updateSuggestionHint=()=>{const el=suggestionList.current;setMoreSuggestions(!!el&&el.scrollLeft+el.clientWidth<el.scrollWidth-3);};
  const [mode,setMode]=useState('duration'),[place,setPlace]=useState(null),[route,setRoute]=useState(null);
  const [loading,setLoading]=useState(''),[error,setError]=useState('');
+ const [maintenanceActive,setMaintenanceActive]=useState(false);
+ const isMetro99=error?.code==='METRO_99';
+ useEffect(()=>{
+  if(!isMetro99){setMaintenanceActive(false);return;}
+  let timer;
+  const refresh=()=>{
+   const now=Date.now();
+   setMaintenanceActive(now>=ROUTE_MAINTENANCE_START&&now<ROUTE_MAINTENANCE_END);
+   if(now<ROUTE_MAINTENANCE_END){
+    const next=now<ROUTE_MAINTENANCE_START?ROUTE_MAINTENANCE_START:ROUTE_MAINTENANCE_END;
+    timer=setTimeout(refresh,next-now);
+   }
+  };
+  refresh();
+  return()=>clearTimeout(timer);
+ },[isMetro99]);
+ const maintenanceCopy=ROUTE_MAINTENANCE_COPY[lang]||ROUTE_MAINTENANCE_COPY.ko;
  const [aiMs,setAiMs]=useState(null);
  const [feedback,setFeedback]=useState(null);
  const feedbackRef=useRef(false);
@@ -102,7 +128,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
   if(normalizeStation(station.ko)===normalizeStation(origin.names.ko)){setError(t.same);setLoading('');recordStat('route_search','failure',lang);return;}
   const response=await fetch(buildRouteUrl(originCode,station,mode),{cache:'no-store',signal});
   const result=await response.json();
-  if(!response.ok||!result.ok||!result.route)throw Error(result.error||t.fail);
+  if(!response.ok||!result.ok||!result.route)throw Object.assign(Error(result.error||t.fail),{code:result.code});
   if(result.route.originCode!==originCode)throw Error('ORIGIN_MISMATCH');
   if(!signal.aborted){
    setRoute(result.route);setRouteProof(result.shareProof||null);
@@ -148,7 +174,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
    if(result.status==='found'&&result.station){
     await lookupRoute(result.station,ctrl.signal,result,term);
    }else recordStat('route_search','failure',lang);
-  }catch(e){if(!ctrl.signal.aborted){recordStat('route_search','failure',lang);setError(e.message||t.fail);}}
+  }catch(e){if(!ctrl.signal.aborted){recordStat('route_search','failure',lang);setError(e.code==='METRO_99'?{code:e.code,message:e.message}:e.message||t.fail);}}
   finally{if(requestRef.current===ctrl){requestRef.current=null;setLoading('');}}
  }
  function searchAnotherDestination(){
@@ -181,7 +207,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
     </form>
     <div className="rl-examples"><strong>{t.examples}</strong><div>{EXAMPLES.slice(0,3).map(ex=><button key={ex.ko} type="button" title={ex[lang]||ex.ko} onClick={()=>{changeQuery(ex[lang]||ex.ko);setFocused(false);}}>{ex[lang]||ex.ko}</button>)}</div></div>
    </section>
-   {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status"><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
+   {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status"><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{isMetro99?<div><div>{maintenanceCopy.error}</div>{maintenanceActive&&<div style={{fontSize:11,fontWeight:500,marginTop:4}}><div>{maintenanceCopy.reason}</div><div>{maintenanceCopy.time}</div></div>}</div>:error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
    <RouteResult place={place} route={route} lang={lang} query={query} placeRef={placeRef} resultRef={resultRef}/>
    {(route||place)&&<div className="rl-result-actions" lang={lang==='zh'?'zh-CN':lang}>
     <div className="rl-result-primary">
