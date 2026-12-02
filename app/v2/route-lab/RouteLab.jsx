@@ -14,7 +14,7 @@ const ROUTE_MAINTENANCE_START=Date.parse('2026-12-02T10:00:00+09:00');
 const ROUTE_MAINTENANCE_END=Date.parse('2026-12-02T18:00:00+09:00');
 const isEmptyRouteError=error=>error?.code==='PARSE_ROUTE'&&error?.message==='경로 데이터가 비어 있습니다.';
 const ROUTE_MAINTENANCE_COPY={
- ko:{error:'서울교통공사 서버 내부 오류입니다.',reason:'최단경로이동정보 Open API 관련 그래프 DB 점검 및 정비 작업',time:'점검 예정 시간: 12. 2. 10:00~18:00',after:'점검 후 서비스 정상화 확인 중'},
+ ko:{error:'서울교통공사 서버 내부 오류입니다.',reason:'최단경로이동정보 Open API 관련 그래프 DB 점검 및 정비 작업',time:'점검 예정 시간: 12. 2. 10:00~18:00',after:'점검 후 서비스 정상화 확인 중입니다.'},
  en:{error:'Seoul Metro server internal error.',reason:'Graph database inspection and maintenance for the Shortest Route Information Open API',time:'Scheduled maintenance: Dec 2, 10:00–18:00 (KST)',after:'Checking service recovery following maintenance'},
  ja:{error:'ソウル交通公社のサーバー内部エラーです。',reason:'最短経路移動情報 Open API に関するグラフDBの点検・整備作業',time:'点検予定時間：12月2日 10:00～18:00（韓国時間）',after:'点検後のサービス復旧状況を確認中'},
  zh:{error:'首尔交通公社服务器内部错误。',reason:'最短路径移动信息 Open API 相关图数据库检查及维护作业',time:'计划维护时间：12月2日 10:00～18:00（韩国时间）',after:'正在确认维护后的服务恢复情况'}
