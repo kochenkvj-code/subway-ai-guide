@@ -12,6 +12,7 @@ import RouteShareButton from './RouteShareButton';
 
 const ROUTE_MAINTENANCE_START=Date.parse('2026-12-02T10:00:00+09:00');
 const ROUTE_MAINTENANCE_END=Date.parse('2026-12-02T18:00:00+09:00');
+const isEmptyRouteError=error=>error?.code==='PARSE_ROUTE'&&error?.message==='경로 데이터가 비어 있습니다.';
 const ROUTE_MAINTENANCE_COPY={
  ko:{error:'서울교통공사 서버 내부 오류입니다.',reason:'최단경로이동정보 Open API 관련 그래프 DB 점검 및 정비 작업',time:'점검 예정 시간: 12. 2. 10:00~18:00'},
  en:{error:'Seoul Metro server internal error.',reason:'Graph database inspection and maintenance for the Shortest Route Information Open API',time:'Scheduled maintenance: Dec 2, 10:00–18:00 (KST)'},
@@ -30,8 +31,10 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
  const [loading,setLoading]=useState(''),[error,setError]=useState('');
  const [maintenanceActive,setMaintenanceActive]=useState(false);
  const isMetro99=error?.code==='METRO_99';
+ const isEmptyRoute=isEmptyRouteError(error);
+ const maintenanceEligible=isMetro99||isEmptyRoute;
  useEffect(()=>{
-  if(!isMetro99){setMaintenanceActive(false);return;}
+  if(!maintenanceEligible){setMaintenanceActive(false);return;}
   let timer;
   const refresh=()=>{
    const now=Date.now();
@@ -43,7 +46,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
   };
   refresh();
   return()=>clearTimeout(timer);
- },[isMetro99]);
+ },[maintenanceEligible]);
  const maintenanceCopy=ROUTE_MAINTENANCE_COPY[lang]||ROUTE_MAINTENANCE_COPY.ko;
  const [aiMs,setAiMs]=useState(null);
  const [feedback,setFeedback]=useState(null);
@@ -174,7 +177,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
    if(result.status==='found'&&result.station){
     await lookupRoute(result.station,ctrl.signal,result,term);
    }else recordStat('route_search','failure',lang);
-  }catch(e){if(!ctrl.signal.aborted){recordStat('route_search','failure',lang);setError(e.code==='METRO_99'?{code:e.code,message:e.message}:e.message||t.fail);}}
+  }catch(e){if(!ctrl.signal.aborted){recordStat('route_search','failure',lang);setError(e.code==='METRO_99'||isEmptyRouteError(e)?{code:e.code,message:e.message}:e.message||t.fail);}}
   finally{if(requestRef.current===ctrl){requestRef.current=null;setLoading('');}}
  }
  function searchAnotherDestination(){
@@ -207,7 +210,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
     </form>
     <div className="rl-examples"><strong>{t.examples}</strong><div>{EXAMPLES.slice(0,3).map(ex=><button key={ex.ko} type="button" title={ex[lang]||ex.ko} onClick={()=>{changeQuery(ex[lang]||ex.ko);setFocused(false);}}>{ex[lang]||ex.ko}</button>)}</div></div>
    </section>
-   {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status"><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{isMetro99?<div><div>{maintenanceCopy.error}</div>{maintenanceActive&&<div style={{fontSize:11,fontWeight:500,marginTop:4}}><div>{maintenanceCopy.reason}</div><div>{maintenanceCopy.time}</div></div>}</div>:error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
+   {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status"><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{maintenanceEligible?<div><div>{isMetro99?maintenanceCopy.error:({ko:'경로 데이터가 비어 있습니다.',en:'No route data was returned.',ja:'経路データがありません。',zh:'未返回路线数据。'}[lang]||error.message)}</div>{maintenanceActive&&<div style={{fontSize:11,fontWeight:500,marginTop:4}}><div>{maintenanceCopy.reason}</div><div>{maintenanceCopy.time}</div></div>}</div>:error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
    <RouteResult place={place} route={route} lang={lang} query={query} placeRef={placeRef} resultRef={resultRef}/>
    {(route||place)&&<div className="rl-result-actions" lang={lang==='zh'?'zh-CN':lang}>
     <div className="rl-result-primary">
