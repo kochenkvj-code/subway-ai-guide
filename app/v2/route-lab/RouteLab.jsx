@@ -14,10 +14,10 @@ const ROUTE_MAINTENANCE_START=Date.parse('2026-12-02T10:00:00+09:00');
 const ROUTE_MAINTENANCE_END=Date.parse('2026-12-02T18:00:00+09:00');
 const isEmptyRouteError=error=>error?.code==='PARSE_ROUTE'&&error?.message==='경로 데이터가 비어 있습니다.';
 const ROUTE_MAINTENANCE_COPY={
- ko:{error:'서울교통공사 서버 내부 오류입니다.',empty:'경로 데이터가 비어 있습니다.',title:'서울교통공사 시스템 점검으로 인한 경로 조회 서비스 일시 중단',reason:'사유: 최단경로이동정보 Open API 관련 그래프 DB 점검 및 정비 작업',time:'일정: 2026. 12. 2. 10:00~18:00',note:'※ 작업 진행 상황에 따라 서비스 재개 일정이 변경될 수 있습니다.'},
- en:{error:'Seoul Metro server internal error.',empty:'No route data was returned.',title:'Route search temporarily unavailable due to Seoul Metro system maintenance',reason:'Reason: Graph database inspection and maintenance for the Shortest Route Information Open API',time:'Schedule: Dec 2, 2026, 10:00–18:00 (KST)',note:'※ Service resumption may be rescheduled depending on maintenance progress.'},
- ja:{error:'ソウル交通公社のサーバー内部エラーです。',empty:'経路データがありません。',title:'ソウル交通公社のシステム点検に伴う経路検索サービスの一時停止',reason:'理由：最短経路移動情報 Open API に関するグラフDBの点検・整備作業',time:'日程：2026年12月2日 10:00～18:00（韓国時間）',note:'※ 作業の進捗状況により、サービス再開予定が変更される場合があります。'},
- zh:{error:'首尔交通公社服务器内部错误。',empty:'未返回路线数据。',title:'因首尔交通公社系统维护，路线查询服务暂时中断',reason:'原因：最短路径移动信息 Open API 相关图数据库检查及维护作业',time:'时间：2026年12月2日 10:00～18:00（韩国时间）',note:'※ 服务恢复时间可能根据作业进度有所调整。'}
+ ko:{error:'서울교통공사 서버 내부 오류입니다.',empty:'경로 데이터가 비어 있습니다.',title:'서울교통공사 시스템 작업으로 인한 경로 조회 일시 중단',reason:'사유: 최단경로 API 그래프 DB 정비',time:'일정: 12. 2. 10:00~18:00',note:'※ 작업 상황에 따라 재개 일정이 변경될 수 있습니다.'},
+ en:{error:'Seoul Metro server internal error.',empty:'No route data was returned.',title:'Route search suspended due to Seoul Metro system work',reason:'Reason: Shortest Route API graph DB maintenance',time:'Schedule: Dec 2, 10:00–18:00 (KST)',note:'※ Resumption time may change depending on work progress.'},
+ ja:{error:'ソウル交通公社のサーバー内部エラーです。',empty:'経路データがありません。',title:'ソウル交通公社のシステム作業に伴う経路検索の一時停止',reason:'理由：最短経路APIのグラフDB整備',time:'日程：12月2日 10:00～18:00（韓国時間）',note:'※ 作業状況により再開予定が変更される場合があります。'},
+ zh:{error:'首尔交通公社服务器内部错误。',empty:'未返回路线数据。',title:'因首尔交通公社系统维护，路线查询暂时中断',reason:'原因：最短路径 API 图数据库维护',time:'时间：12月2日 10:00～18:00（韩国时间）',note:'※ 恢复时间可能随作业进度调整。'}
 };
 
 export default function UnifiedRouteLab({embedded=false,stationContext=null,language='ko',active=true,onNavigationStep=null,deliveryContext=null,routeRequest=null,navigationSnapshot=null}){
