@@ -14,10 +14,10 @@ const ROUTE_MAINTENANCE_START=Date.parse('2026-12-02T10:00:00+09:00');
 const ROUTE_MAINTENANCE_END=Date.parse('2026-12-02T18:00:00+09:00');
 const isEmptyRouteError=error=>error?.code==='PARSE_ROUTE'&&error?.message==='경로 데이터가 비어 있습니다.';
 const ROUTE_MAINTENANCE_COPY={
- ko:{error:'서울교통공사 서버 내부 오류입니다.',reason:'최단경로이동정보 Open API 관련 그래프 DB 점검 및 정비 작업',time:'점검 예정 시간: 12. 2. 10:00~18:00',after:'점검 후 서비스 정상화 확인 중입니다.'},
- en:{error:'Seoul Metro server internal error.',reason:'Graph database inspection and maintenance for the Shortest Route Information Open API',time:'Scheduled maintenance: Dec 2, 10:00–18:00 (KST)',after:'Checking service recovery following maintenance'},
- ja:{error:'ソウル交通公社のサーバー内部エラーです。',reason:'最短経路移動情報 Open API に関するグラフDBの点検・整備作業',time:'点検予定時間：12月2日 10:00～18:00（韓国時間）',after:'点検後のサービス復旧状況を確認中'},
- zh:{error:'首尔交通公社服务器内部错误。',reason:'最短路径移动信息 Open API 相关图数据库检查及维护作业',time:'计划维护时间：12月2日 10:00～18:00（韩国时间）',after:'正在确认维护后的服务恢复情况'}
+ ko:{error:'서울교통공사 서버 내부 오류입니다.',empty:'경로 데이터가 비어 있습니다.',title:'서울교통공사 시스템 점검으로 인한 경로 조회 서비스 일시 중단',reason:'사유: 최단경로이동정보 Open API 관련 그래프 DB 점검 및 정비 작업',time:'일정: 2026. 12. 2. 10:00~18:00',note:'※ 작업 진행 상황에 따라 서비스 재개 일정이 변경될 수 있습니다.'},
+ en:{error:'Seoul Metro server internal error.',empty:'No route data was returned.',title:'Route search temporarily unavailable due to Seoul Metro system maintenance',reason:'Reason: Graph database inspection and maintenance for the Shortest Route Information Open API',time:'Schedule: Dec 2, 2026, 10:00–18:00 (KST)',note:'※ Service resumption may be rescheduled depending on maintenance progress.'},
+ ja:{error:'ソウル交通公社のサーバー内部エラーです。',empty:'経路データがありません。',title:'ソウル交通公社のシステム点検に伴う経路検索サービスの一時停止',reason:'理由：最短経路移動情報 Open API に関するグラフDBの点検・整備作業',time:'日程：2026年12月2日 10:00～18:00（韓国時間）',note:'※ 作業の進捗状況により、サービス再開予定が変更される場合があります。'},
+ zh:{error:'首尔交通公社服务器内部错误。',empty:'未返回路线数据。',title:'因首尔交通公社系统维护，路线查询服务暂时中断',reason:'原因：最短路径移动信息 Open API 相关图数据库检查及维护作业',time:'时间：2026年12月2日 10:00～18:00（韩国时间）',note:'※ 服务恢复时间可能根据作业进度有所调整。'}
 };
 
 export default function UnifiedRouteLab({embedded=false,stationContext=null,language='ko',active=true,onNavigationStep=null,deliveryContext=null,routeRequest=null,navigationSnapshot=null}){
@@ -210,7 +210,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
     </form>
     <div className="rl-examples"><strong>{t.examples}</strong><div>{EXAMPLES.slice(0,3).map(ex=><button key={ex.ko} type="button" title={ex[lang]||ex.ko} onClick={()=>{changeQuery(ex[lang]||ex.ko);setFocused(false);}}>{ex[lang]||ex.ko}</button>)}</div></div>
    </section>
-   {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status"><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{maintenanceEligible?<div><div>{isMetro99?maintenanceCopy.error:({ko:'경로 데이터가 비어 있습니다.',en:'No route data was returned.',ja:'経路データがありません。',zh:'未返回路线数据。'}[lang]||error.message)}</div>{maintenancePhase&&<div style={{fontSize:11,fontWeight:500,marginTop:4}}><div>{maintenanceCopy.reason}</div><div>{maintenancePhase==='recovery'?maintenanceCopy.after:maintenanceCopy.time}</div></div>}</div>:error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
+   {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status" style={maintenanceEligible&&maintenancePhase?{alignItems:'flex-start'}:undefined}><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{maintenanceEligible?(maintenancePhase?<div style={{flex:1,minWidth:0}}><div>{maintenanceCopy.title}</div><div style={{fontSize:11,fontWeight:500,marginTop:6}}><div>{maintenanceCopy.reason}</div><div style={{marginTop:2}}>{maintenanceCopy.time}</div></div><div style={{fontSize:10,fontWeight:500,marginTop:8,color:'inherit',opacity:0.86}}>{maintenanceCopy.note}</div></div>:<div>{isMetro99?maintenanceCopy.error:maintenanceCopy.empty}</div>):error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
    <RouteResult place={place} route={route} lang={lang} query={query} placeRef={placeRef} resultRef={resultRef}/>
    {(route||place)&&<div className="rl-result-actions" lang={lang==='zh'?'zh-CN':lang}>
     <div className="rl-result-primary">
