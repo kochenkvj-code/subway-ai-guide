@@ -10,14 +10,12 @@ import './route-lab.css';
 import RouteResult,{COPY,EXAMPLES,RESULT_ACTIONS,normalizeStation,lineColor,normalizeLine,lineName,stationLabel,matchesForQuery,buildRouteUrl} from './RouteResult';
 import RouteShareButton from './RouteShareButton';
 
-const ROUTE_MAINTENANCE_START=Date.parse('2026-12-02T10:00:00+09:00');
-const ROUTE_MAINTENANCE_END=Date.parse('2026-12-02T18:00:00+09:00');
 const isEmptyRouteError=error=>error?.code==='PARSE_ROUTE'&&error?.message==='경로 데이터가 비어 있습니다.';
-const ROUTE_MAINTENANCE_COPY={
- ko:{error:'서울교통공사 서버 내부 오류입니다.',empty:'경로 데이터가 비어 있습니다.',title:'서울교통공사 시스템 작업으로 인한 경로 조회 일시 중단',reason:'사유: 최단경로 API 그래프 DB 정비',time:'일정: 12. 2. 10:00~18:00',note:'※ 작업 상황에 따라 재개 일정이 변경될 수 있습니다.'},
- en:{error:'Seoul Metro server internal error.',empty:'No route data was returned.',title:'Route search suspended due to Seoul Metro system work',reason:'Reason: Shortest Route API graph DB maintenance',time:'Schedule: Dec 2, 10:00–18:00 (KST)',note:'※ Resumption time may change depending on work progress.'},
- ja:{error:'ソウル交通公社のサーバー内部エラーです。',empty:'経路データがありません。',title:'ソウル交通公社のシステム作業に伴う経路検索の一時停止',reason:'理由：最短経路APIのグラフDB整備',time:'日程：12月2日 10:00～18:00（韓国時間）',note:'※ 作業状況により再開予定が変更される場合があります。'},
- zh:{error:'首尔交通公社服务器内部错误。',empty:'未返回路线数据。',title:'因首尔交通公社系统维护，路线查询暂时中断',reason:'原因：最短路径 API 图数据库维护',time:'时间：12月2日 10:00～18:00（韩国时间）',note:'※ 恢复时间可能随作业进度调整。'}
+const ROUTE_UNAVAILABLE_COPY={
+ ko:{title:'서울교통공사 경로 조회 일시 장애',note:'최단경로 API에서 경로 정보를 받지 못했습니다. 잠시 후 다시 시도해 주세요.'},
+ en:{title:'Seoul Metro route search temporarily unavailable',note:'The Shortest Route API could not provide route information. Please try again shortly.'},
+ ja:{title:'ソウル交通公社の経路検索が一時的に利用できません',note:'最短経路APIから経路情報を取得できませんでした。しばらくしてから再度お試しください。'},
+ zh:{title:'首尔交通公社路线查询暂时不可用',note:'暂时无法从最短路径 API 获取路线信息，请稍后重试。'}
 };
 
 export default function UnifiedRouteLab({embedded=false,stationContext=null,language='ko',active=true,onNavigationStep=null,deliveryContext=null,routeRequest=null,navigationSnapshot=null}){
@@ -29,25 +27,8 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
  const updateSuggestionHint=()=>{const el=suggestionList.current;setMoreSuggestions(!!el&&el.scrollLeft+el.clientWidth<el.scrollWidth-3);};
  const [mode,setMode]=useState('duration'),[place,setPlace]=useState(null),[route,setRoute]=useState(null);
  const [loading,setLoading]=useState(''),[error,setError]=useState('');
- const [maintenancePhase,setMaintenancePhase]=useState('');
- const isMetro99=error?.code==='METRO_99';
- const isEmptyRoute=isEmptyRouteError(error);
- const maintenanceEligible=isMetro99||isEmptyRoute;
- useEffect(()=>{
-  if(!maintenanceEligible){setMaintenancePhase('');return;}
-  let timer;
-  const refresh=()=>{
-   const now=Date.now();
-   setMaintenancePhase(now<ROUTE_MAINTENANCE_START?'':now<ROUTE_MAINTENANCE_END?'scheduled':'recovery');
-   if(now<ROUTE_MAINTENANCE_END){
-    const next=now<ROUTE_MAINTENANCE_START?ROUTE_MAINTENANCE_START:ROUTE_MAINTENANCE_END;
-    timer=setTimeout(refresh,next-now);
-   }
-  };
-  refresh();
-  return()=>clearTimeout(timer);
- },[maintenanceEligible]);
- const maintenanceCopy=ROUTE_MAINTENANCE_COPY[lang]||ROUTE_MAINTENANCE_COPY.ko;
+ const routeUnavailable=error?.code==='METRO_99'||isEmptyRouteError(error);
+ const unavailableCopy=ROUTE_UNAVAILABLE_COPY[lang]||ROUTE_UNAVAILABLE_COPY.ko;
  const [aiMs,setAiMs]=useState(null);
  const [feedback,setFeedback]=useState(null);
  const feedbackRef=useRef(false);
@@ -210,7 +191,7 @@ export default function UnifiedRouteLab({embedded=false,stationContext=null,lang
     </form>
     <div className="rl-examples"><strong>{t.examples}</strong><div>{EXAMPLES.slice(0,3).map(ex=><button key={ex.ko} type="button" title={ex[lang]||ex.ko} onClick={()=>{changeQuery(ex[lang]||ex.ko);setFocused(false);}}>{ex[lang]||ex.ko}</button>)}</div></div>
    </section>
-   {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status" style={maintenanceEligible&&maintenancePhase?{alignItems:'flex-start'}:undefined}><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{maintenanceEligible?(maintenancePhase?<div style={{flex:1,minWidth:0}}><div>{maintenanceCopy.title}</div><div style={{fontSize:11,fontWeight:500,marginTop:6}}><div>{maintenanceCopy.reason}</div><div style={{marginTop:2}}>{maintenanceCopy.time}</div></div><div style={{fontSize:10,fontWeight:500,marginTop:8,color:'inherit',opacity:0.86}}>{maintenanceCopy.note}</div></div>:<div>{isMetro99?maintenanceCopy.error:maintenanceCopy.empty}</div>):error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
+    {(loading||error)&&<section className={'rl-alert'+(error?' rl-error':'')} role="status" style={routeUnavailable?{alignItems:'flex-start'}:undefined}><span>{loading==='place'?'✦':loading==='route'?'🚇':'ⓘ'}</span>{routeUnavailable?<div style={{flex:1,minWidth:0}}><div>{unavailableCopy.title}</div><div style={{fontSize:11,fontWeight:500,marginTop:6}}>{unavailableCopy.note}</div></div>:error|| (loading==='place'?t.searchingPlace:t.searchingRoute)}</section>}
    <RouteResult place={place} route={route} lang={lang} query={query} placeRef={placeRef} resultRef={resultRef}/>
    {(route||place)&&<div className="rl-result-actions" lang={lang==='zh'?'zh-CN':lang}>
     <div className="rl-result-primary">
