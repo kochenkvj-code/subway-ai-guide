@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import path from 'node:path';
-async function handler(fetch,key='fixture',logs=[]) {
- const context=vm.createContext({console:{info:()=>{},warn:(...args)=>logs.push(args)},Response,AbortSignal,URL,URLSearchParams,Date,Intl,Map,Set,process:{env:key?{SEOUL_METRO_API_KEY:key}:{}},fetch});
+async function handler(fetch,key='fixture',logs=[],info=[],abortSignal=AbortSignal) {
+ const context=vm.createContext({console:{info:(...args)=>info.push(args),warn:(...args)=>logs.push(args)},Response,AbortSignal:abortSignal,setTimeout,clearTimeout,URL,URLSearchParams,Date,Intl,Map,Set,process:{env:key?{SEOUL_METRO_API_KEY:key}:{}},fetch});
  const cache=new Map();
  async function load(file){
   if(file.endsWith('/route-share-proof.js'))return new vm.SyntheticModule(['signRouteResult'],function(){this.setExport('signRouteResult',()=>null);},{context});
@@ -78,4 +78,55 @@ test('gateway envelopes expose only sanitized diagnostic fields in server logs',
  assert.ok(diagnostic.gatewayFields.some(x=>x.value.includes('LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR')));
  const text=JSON.stringify(logs);assert.equal(text.includes(secret),false);assert.equal(text.includes('must-not-log'),false);
  assert.ok(diagnostic.gatewayFields.length<=15);assert.ok(diagnostic.responseShape.length<=30);
+});
+
+test('empty or missing paths retry sequentially and stop as soon as a valid route arrives',async()=>{
+ const seen=[],info=[],signals=[];
+ const get=await handler(async(url,options)=>{
+  const q=new URL(url).searchParams;
+  seen.push([q.get('dptreStn'),q.get('arvlStn'),q.get('searchType'),q.get('schInclYn')]);
+  signals.push(options.signal);
+  if(seen.length===1)return Response.json({header:{resultCode:'00'},body:{paths:[]}});
+  if(seen.length===2)return Response.json({header:{resultCode:'00'},body:{}});
+  return Response.json(body());
+ },'fixture',[],info);
+ const response=await get(req('station=0152&toCode=0222&mode=distance'));
+ assert.equal(response.status,200);assert.equal((await response.json()).route.destination,'강남');
+ assert.equal(seen.length,3);assert.ok(seen.every(x=>JSON.stringify(x)===JSON.stringify(['0152','0222','distance','Y'])));
+ assert.ok(signals.every(s=>s===signals[0]));
+ assert.deepEqual(info.filter(x=>x[0]==='[official-route-retry]').map(x=>x[1].delayMs),[300,500]);
+ assert.equal(info.at(-1)[1].attempts,3);
+});
+test('persistent empty paths return the existing localized error after at most five calls',async()=>{
+ let calls=0;const info=[];
+ const get=await handler(async()=>{calls++;return Response.json({header:{resultCode:'0'},body:{paths:[]}});},'fixture',[],info);
+ const response=await get(req('station=0152&toCode=0222'));
+ assert.equal(response.status,422);assert.equal((await response.json()).code,'PARSE_ROUTE');
+ assert.equal(calls,5);assert.deepEqual(info.filter(x=>x[0]==='[official-route-retry]').map(x=>x[1].delayMs),[300,500,700,1000]);
+ assert.equal(info.at(-1)[1].attempts,5);
+});
+test('temporary 99 and HTTP 503 retry but invalid requests, authentication and quotas do not',async()=>{
+ let calls=0;
+ const get=await handler(async()=>{calls++;if(calls===1)return Response.json({header:{resultCode:'99'}});if(calls===2)return new Response('',{status:503});return Response.json(body());});
+ assert.equal((await get(req('station=0152&toCode=0222'))).status,200);assert.equal(calls,3);
+ for(const code of ['01','10','11','22']){
+  let n=0;const get=await handler(async()=>{n++;return Response.json({header:{resultCode:code}});});
+  assert.equal((await get(req('station=0152&toCode=0222'))).status,422);assert.equal(n,1);
+ }
+ for(const status of [401,403,429]){
+  let n=0;const get=await handler(async()=>{n++;return new Response('',{status});});
+  assert.equal((await get(req('station=0152&toCode=0222'))).status,502);assert.equal(n,1);
+ }
+});
+test('one global 8000ms timeout is shared and prevents retries after the deadline',async()=>{
+ let calls=0,timeoutCalls=0;
+ const shortened={timeout(ms){assert.equal(ms,8000);timeoutCalls++;return AbortSignal.timeout(30);},any:AbortSignal.any.bind(AbortSignal)};
+ const get=await handler(async()=>{calls++;return Response.json({header:{resultCode:'00'},body:{paths:[]}});},'fixture',[],[],shortened);
+ const response=await get(req('station=0152&toCode=0222'));assert.equal(response.status,422);assert.equal(calls,1);assert.equal(timeoutCalls,1);
+});
+test('client cancellation stops pending retries',async()=>{
+ let calls=0;const controller=new AbortController();
+ const get=await handler(async()=>{calls++;setTimeout(()=>controller.abort(),20);return Response.json({header:{resultCode:'00'},body:{paths:[]}});});
+ const response=await get({...req('station=0152&toCode=0222'),signal:controller.signal});
+ assert.equal(response.status,422);assert.equal(calls,1);
 });
