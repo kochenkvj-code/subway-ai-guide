@@ -93,7 +93,7 @@ test('empty or missing paths retry sequentially and stop as soon as a valid rout
  const response=await get(req('station=0152&toCode=0222&mode=distance'));
  assert.equal(response.status,200);assert.equal((await response.json()).route.destination,'강남');
  assert.equal(seen.length,3);assert.ok(seen.every(x=>JSON.stringify(x)===JSON.stringify(['0152','0222','distance','Y'])));
- assert.ok(signals.every(s=>s===signals[0]));
+ assert.equal(new Set(signals).size,3);
  assert.deepEqual(info.filter(x=>x[0]==='[official-route-retry]').map(x=>x[1].delayMs),[300,500]);
  assert.equal(info.at(-1)[1].attempts,3);
 });
@@ -118,11 +118,54 @@ test('temporary 99 and HTTP 503 retry but invalid requests, authentication and q
   assert.equal((await get(req('station=0152&toCode=0222'))).status,502);assert.equal(n,1);
  }
 });
-test('one global 8000ms timeout is shared and prevents retries after the deadline',async()=>{
- let calls=0,timeoutCalls=0;
- const shortened={timeout(ms){assert.equal(ms,8000);timeoutCalls++;return AbortSignal.timeout(30);},any:AbortSignal.any.bind(AbortSignal)};
+test('one global 15000ms timeout is shared and prevents retries after the deadline',async()=>{
+ let calls=0;const timeoutCalls=[];
+ const shortened={timeout(ms){timeoutCalls.push(ms);return AbortSignal.timeout(ms===15000?30:2000);},any:AbortSignal.any.bind(AbortSignal)};
  const get=await handler(async()=>{calls++;return Response.json({header:{resultCode:'00'},body:{paths:[]}});},'fixture',[],[],shortened);
- const response=await get(req('station=0152&toCode=0222'));assert.equal(response.status,422);assert.equal(calls,1);assert.equal(timeoutCalls,1);
+ const response=await get(req('station=0152&toCode=0222'));assert.equal(response.status,422);assert.equal(calls,1);assert.deepEqual(timeoutCalls,[15000,2000]);
+});
+function stalled(signal) {
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(Error('test timed out without abort')),1000);
+  const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+  if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
+ });
+}
+function fastAttemptTimeouts(calls){
+ return {timeout(ms){calls.push(ms);return AbortSignal.timeout(ms===2000?25:ms);},any:AbortSignal.any.bind(AbortSignal)};
+}
+test('a stalled first request is aborted and the next attempt gets a fresh signal',async()=>{
+ let calls=0;const signals=[],timeouts=[],info=[];
+ const get=await handler(async(url,{signal})=>{signals.push(signal);if(++calls===1)return stalled(signal);return Response.json(body());},'fixture',[],info,fastAttemptTimeouts(timeouts));
+ const response=await get(req('station=0152&toCode=0222'));
+ assert.equal(response.status,200);assert.equal(calls,2);assert.equal(signals[0].aborted,true);assert.equal(signals[1].aborted,false);
+ assert.deepEqual(timeouts,[15000,2000,2000]);
+ assert.equal(info.find(x=>x[0]==='[official-route-retry]')[1].reason,'UPSTREAM_TIMEOUT');
+});
+test('a response body that stalls also triggers a retry with a fresh signal',async()=>{
+ let calls=0;const timeouts=[],info=[];
+ const get=await handler(async(url,{signal})=>++calls===1?{ok:true,json:()=>stalled(signal)}:Response.json(body()),'fixture',[],info,fastAttemptTimeouts(timeouts));
+ assert.equal((await get(req('station=0152&toCode=0222'))).status,200);assert.equal(calls,2);
+ assert.equal(info.find(x=>x[0]==='[official-route-retry]')[1].reason,'UPSTREAM_TIMEOUT');
+});
+test('five stalled attempts return the existing timeout response and stop',async()=>{
+ let calls=0;const timeouts=[],info=[];
+ const get=await handler(async(url,{signal})=>{calls++;return stalled(signal);},'fixture',[],info,fastAttemptTimeouts(timeouts));
+ const response=await get(req('station=0152&toCode=0222'));const result=await response.json();
+ assert.equal(response.status,502);assert.equal(result.code,'UPSTREAM_NETWORK');assert.match(result.error,/시간이 초과/);
+ assert.equal(calls,5);assert.deepEqual(timeouts,[15000,2000,2000,2000,2000,2000]);
+ assert.equal(info.filter(x=>x[0]==='[official-route-retry]'&&x[1].reason==='UPSTREAM_TIMEOUT').length,4);
+});
+test('client cancellation during a stalled request never starts a new attempt',async()=>{
+ let calls=0;const controller=new AbortController();
+ const get=await handler(async(url,{signal})=>{calls++;setTimeout(()=>controller.abort(),20);return stalled(signal);});
+ const response=await get({...req('station=0152&toCode=0222'),signal:controller.signal});
+ assert.equal(response.status,502);assert.equal(calls,1);
+});
+test('malformed JSON is still a permanent error rather than a timeout retry',async()=>{
+ let calls=0;const get=await handler(async()=>{calls++;return new Response('invalid json');});
+ const response=await get(req('station=0152&toCode=0222'));
+ assert.equal(response.status,502);assert.equal((await response.json()).code,'INVALID_JSON');assert.equal(calls,1);
 });
 test('client cancellation stops pending retries',async()=>{
  let calls=0;const controller=new AbortController();

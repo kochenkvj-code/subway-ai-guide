@@ -13,7 +13,8 @@ const BY_CODE = new Map(officialStations.map((s) => [s.code, s]));
 // A successful provider result can intermittently contain no paths.
 // Keep retries sequential and bounded by one shared deadline.
 const RETRY_DELAYS_MS = [300, 500, 700, 1000];
-const ROUTE_TIMEOUT_MS = 8000;
+const ROUTE_TIMEOUT_MS = 15000;
+const ATTEMPT_TIMEOUT_MS = 2000;
 const RETRYABLE_HTTP = new Set([502, 503, 504]);
 
 function waitForRetry(ms, signal) {
@@ -190,15 +191,19 @@ export async function GET(request) {
     // Use the actual search time of each call, preserving route criteria.
     searchedAt = seoulTimestamp();
     qs.set('searchDt', searchedAt);
+    // A stalled upstream call must not consume the shared retry budget.
+    // Keep the attempt signal active through body consumption as well as fetch.
+    const attemptTimeout = AbortSignal.timeout(ATTEMPT_TIMEOUT_MS);
+    const attemptSignal = AbortSignal.any([signal, attemptTimeout]);
     let upstream;
     try {
       upstream = await fetch(`${ENDPOINT}?${qs.toString()}`, {
         method: "GET", headers: { Accept: "application/json" },
-        cache: "no-store", signal,
+        cache: "no-store", signal: attemptSignal,
       });
     } catch (e) {
-      if (await retry("UPSTREAM_NETWORK")) continue;
-      return errorResponse(signal.aborted || e?.name === "TimeoutError" || e?.name === "AbortError"
+      if (await retry(attemptTimeout.aborted ? "UPSTREAM_TIMEOUT" : "UPSTREAM_NETWORK")) continue;
+      return errorResponse(attemptSignal.aborted || e?.name === "TimeoutError" || e?.name === "AbortError"
         ? "서울교통공사 API 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요."
         : "서울교통공사 API에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
         502, "UPSTREAM_NETWORK");
@@ -212,7 +217,10 @@ export async function GET(request) {
     let data;
     try { data = await upstream.json(); }
     catch {
-      if (signal.aborted) return errorResponse("서울교통공사 API 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.", 502, "UPSTREAM_NETWORK");
+      if (attemptSignal.aborted) {
+        if (await retry("UPSTREAM_TIMEOUT")) continue;
+        return errorResponse("서울교통공사 API 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.", 502, "UPSTREAM_NETWORK");
+      }
       return errorResponse("API가 JSON 형식으로 응답하지 않았습니다. 인증키 종류와 dataType 설정을 확인해 주세요.", 502, "INVALID_JSON");
     }
 
