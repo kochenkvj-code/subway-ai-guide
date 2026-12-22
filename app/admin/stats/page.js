@@ -37,6 +37,16 @@ const groupSessions = rows => {
       return group;
     }).sort((a,b)=>new Date(eventTime(b.first))-new Date(eventTime(a.first)));
 };
+function RecordChoices({label,name,value,choices,onChange}) {
+  return <div role="group" aria-label={name}>
+    <span>{label}</span>
+    <div>{choices.map(([key,text])=>
+      <button type="button" key={key} aria-pressed={value===key}
+        onClick={()=>{if(value!==key)onChange(key);}}>{text}</button>
+    )}</div>
+  </div>;
+}
+
 function RangeDates({start,end,onChange,disabled}) {
   const [field,setField]=useState(null);
   const [month,setMonth]=useState(start.slice(0,7));
@@ -57,12 +67,14 @@ function RangeDates({start,end,onChange,disabled}) {
   }
 
   return <div style={{maxWidth:"100%",minWidth:0}}>
-    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+    <div style={{display:"flex",gap:8,alignItems:"center"}}>
       {[[ "start","시작일",start ],[ "end","종료일",end ]].map(([name,label,value])=>
-        <button key={name} type="button" disabled={disabled} aria-expanded={field===name} onClick={()=>toggle(name,value)}
+        <span key={name} style={{display:"inline-flex",alignItems:"center",gap:8}}>
+        {name==="end"&&<span aria-hidden="true" style={{color:"#647a82"}}>~</span>}
+        <button type="button" aria-label={label+" "+(disabled?"":value)} disabled={disabled} aria-expanded={field===name} onClick={()=>toggle(name,value)}
           style={{...control,borderColor:field===name?"#087f69":"#b9cdd1",fontSize:14,padding:"6px 8px"}}>
-          {label} <strong>{disabled?"…":value}</strong>
-        </button>)}
+          <strong>{disabled?"…":value}</strong>
+        </button></span>)}
     </div>
     {field&&<div role="group" aria-label={(field==="start"?"시작일":"종료일")+" 달력"}
       style={{marginTop:8,width:330,maxWidth:"100%",boxSizing:"border-box",border:"1px solid #c8d7d9",borderRadius:12,padding:8}}
@@ -258,22 +270,53 @@ export default function StatsPage() {
           <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,textAlign:"left"}}><thead><tr><th>질문 시각 (KST)</th><th>언어 / 세션</th><th>질문 내용</th></tr></thead><tbody>{aiQuestions.map(q=><tr key={q.id}><td style={{padding:"8px 4px",whiteSpace:"nowrap",verticalAlign:"top"}}>{timeKst(eventTime(q))}</td><td style={{padding:8,verticalAlign:"top"}}>{langs[q.language]||q.language}<br/>{q.session_id?.slice(0,8)||"미확인"}</td><td style={{padding:8,whiteSpace:"pre-wrap",overflowWrap:"anywhere",borderBottom:"1px solid #edf1f2"}}>{q.question||"내용 미수집 (기존 기록)"}</td></tr>)}</tbody></table>{!questionCount&&<p>해당 기간 AI 질문이 없습니다.</p>}
         </section>
         <section style={{...card,marginTop:14}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:12}}>
-            <div><h2 style={{fontSize:16,margin:0}}>접속·이용 기록 (Raw Data)</h2><p style={{fontSize:12,color:"#687c82",margin:"5px 0 0"}}>{selectedVisitor?"선택한 방문의 전체 기간":"조회 기간 내"} {(selectedVisitor?rawSessionRows.length:sessions).toLocaleString()}개 세션 기록 · 기능 이용 {rawActiveSessions.toLocaleString()}개 · 목록 {visibleCount.toLocaleString()}개 · 최근 접속순 · {pageSize}개씩 표시</p></div>
-            <div style={{display:"flex",alignItems:"center",gap:8,fontSize:13}}>
-              <label>기록 <select aria-label="기록 필터" value={recordFilter} onChange={e=>{setRecordFilter(e.target.value);setRawPage(0);}} style={{padding:7,border:"1px solid #ccd9da",borderRadius:8,background:"#fff"}}><option value="functional">기능 이용만</option><option value="all">전체 기록</option><option value="accessOnly">접속·언어 변경만</option></select></label>
-              <label>표시 <select aria-label="페이지당 기록 수" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setRawPage(0);}} style={{padding:7,border:"1px solid #ccd9da",borderRadius:8,background:"#fff"}}>{[10,25,50].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
-              <button disabled={rawPage===0} onClick={()=>setRawPage(p=>Math.max(0,p-1))} style={{padding:"7px 12px",border:"1px solid #ccd9da",borderRadius:8,background:"#fff",cursor:"pointer"}}>이전</button>
-              <span>{rawPage+1} / {pageCount}</span>
-              <button disabled={rawPage>=pageCount-1} onClick={()=>setRawPage(p=>Math.min(pageCount-1,p+1))} style={{padding:"7px 12px",border:"1px solid #ccd9da",borderRadius:8,background:"#fff",cursor:"pointer"}}>다음</button>
+          <style>{`
+            .stats-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+            .stats-options {display:grid;grid-template-columns:1.3fr 1.2fr .85fr;gap:18px;margin:16px 0 12px}
+            .stats-options [role=group] {min-width:0;font-size:13px;font-weight:600;color:#415d64}
+            .stats-options [role=group]>div {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin-top:6px;padding:3px;background:#edf3f4;border-radius:10px}
+            .stats-options button,.stats-nav button,.stats-clear {appearance:none;touch-action:manipulation;min-height:40px;border-radius:8px;cursor:pointer;font:600 13px/1.35 system-ui,sans-serif;color:#36535a;word-break:keep-all}
+            .stats-options button {border:0;padding:4px 2px;background:transparent}
+            .stats-options button[aria-pressed=true] {background:#087f69;color:white}
+            .stats-nav {display:flex;align-items:center;gap:10px;font-size:13px;font-variant-numeric:tabular-nums}
+            .stats-nav button,.stats-clear {padding:6px 14px;border:1px solid #cadcde;background:white}
+            .stats-nav button:disabled {opacity:.42;cursor:default}
+            .stats-clear {background:#e7f5ef;color:#086b58;border-color:#c5e5da}
+            @media(max-width:980px){
+              .stats-options {grid-template-columns:1fr;gap:8px}
+              .stats-options [role=group] {display:grid;grid-template-columns:60px minmax(0,1fr);align-items:center}
+              .stats-options [role=group]>div {margin:0}
+            }
+            @media(max-width:530px){
+              .stats-options [role=group] {grid-template-columns:36px minmax(0,1fr)}
+              .stats-options button {font-size:12px;min-height:42px}
+            }
+          `}</style>
+          <div className="stats-row">
+            <h2 style={{fontSize:17,margin:0}}>접속·이용 기록</h2>
+            {selectedVisitor&&<button className="stats-clear" type="button" onClick={()=>setSelectedVisitor(null)}>방문 {selectedVisitor.slice(0,8)} 필터 해제 ×</button>}
+          </div>
+          <p style={{fontSize:13,color:"#526d73",margin:"6px 0 0"}}>{selectedVisitor?"선택한 방문의 전체 기간":"조회 기간 내"} · 전체 {(selectedVisitor?rawSessionRows.length:sessions).toLocaleString()}개 세션 · 기능 이용 {rawActiveSessions.toLocaleString()}개</p>
+          <div className="stats-options">
+            <RecordChoices label="기록" name="기록 필터" value={recordFilter}
+              choices={[["all","전체 기록"],["functional","기능 이용만"],["accessOnly","접속·언어 변경만"]]}
+              onChange={value=>{setRecordFilter(value);setRawPage(0);}}/>
+            <RecordChoices label="방문" name="방문 필터" value={visitorFilter}
+              choices={[["all","전체 방문"],["repeat","재방문"],["short","짧은 반복 접속"]]}
+              onChange={value=>{setVisitorFilter(value);setRawPage(0);}}/>
+            <RecordChoices label="표시" name="페이지당 기록 수" value={pageSize}
+              choices={[[10,"10개"],[25,"25개"],[50,"50개"]]}
+              onChange={value=>{setPageSize(value);setRawPage(0);}}/>
+          </div>
+          {selectedVisitor&&<p style={{fontSize:12,color:"#285d52"}}>이 방문 ID의 전체 기간 기록에 위 시간 필터를 적용합니다. 상단 통계·차트는 선택한 날짜 기준입니다.</p>}
+          <div className="stats-row" style={{borderTop:"1px solid #e3eaed",paddingTop:12,marginBottom:10}}>
+            <span style={{fontSize:13,color:"#526d73"}}><strong style={{color:"#087f69"}}>목록 {visibleCount.toLocaleString()}개</strong> · 최근 접속순</span>
+            <div className="stats-nav" role="group" aria-label="기록 페이지 이동">
+              <button type="button" disabled={rawPage===0} onClick={()=>setRawPage(p=>Math.max(0,p-1))}>이전</button>
+              <span aria-live="polite">{rawPage+1} / {pageCount}</span>
+              <button type="button" disabled={rawPage>=pageCount-1} onClick={()=>setRawPage(p=>Math.min(pageCount-1,p+1))}>다음</button>
             </div>
           </div>
-          <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBottom:12,fontSize:12}}>
-            <label>방문 <select aria-label="방문 필터" value={visitorFilter} onChange={e=>setVisitorFilter(e.target.value)}><option value="all">전체 방문</option><option value="repeat">재방문</option><option value="short">짧은 반복 접속</option></select></label>
-            {selectedVisitor&&<button type="button" onClick={()=>setSelectedVisitor(null)}>방문 {selectedVisitor.slice(0,8)} 필터 해제 ×</button>}
-            <span>브라우저 기준 · {selectedVisitor?"전체 기간":"조회 기간 내"} 2개 이상 세션이면 재방문 · 15초 이하 세션 3회 이상이면 짧은 반복 접속</span>
-          </div>
-          <p style={{fontSize:11,color:'#687c82'}}>반복 접속은 이상 접속 판정이 아닙니다. 방문 ID 없는 과거 기록 {unidentified}개 세션은 방문 수·방문 조건 필터에서 제외됩니다. 같은 브라우저의 여러 탭을 공유하며, 30분간 활동이 없으면 새 세션이 시작됩니다.</p>
           {selectedVisitor&&<p style={{fontSize:12,color:'#285d52'}}>상단 날짜 조건과 관계없이 이 방문 ID의 전체 기간 기록에 위 시간 필터를 적용합니다. 상단 통계·차트는 선택한 날짜 기준입니다.</p>}
           {selectedVisitor&&visitorBusy&&<p role="status">방문 ID의 전체 기간 기록을 불러오는 중…</p>}
           {selectedVisitor&&visitorError&&<p role="alert">{visitorError}</p>}
@@ -307,7 +350,7 @@ export default function StatsPage() {
             </table>
             {!groups.length&&!(selectedVisitor&&visitorBusy)&&!visitorError&&<p style={{color:"#7a858d",fontSize:13}}>선택한 조건에 해당하는 기록이 없습니다.</p>}
           </div>
-          <p style={{fontSize:12,color:"#687c82",lineHeight:1.6,marginBottom:0}}>목록은 기본적으로 기능 이용 세션만 표시합니다. 전체 기록과 상단 통계는 그대로 보존됩니다. 화면 이용시간은 수집 시작 이후 같은 세션에서 화면이 보였던 누적 시간입니다. 화면 잠금·다른 앱이나 탭으로 이동한 시간은 제외하며, 실제로 읽었는지까지 확인하지는 않습니다. 약 15초마다 저장하며 갑작스러운 종료나 통신 실패 시 일부 누락될 수 있습니다. 이전 기록은 미측정으로 표시합니다. 국가와 접속지역은 접속 IP 기반 추정치이며 실제 위치나 국적을 보장하지 않습니다. 과거 기록 및 위치정보가 없는 기록의 접속지역은 미확인으로 표시합니다. 질문 내용은 서비스 개선을 위해 저장되며 관리자만 조회합니다. 기록은 페이지를 새로 열 때 생성되는 임시 익명 세션별로 묶습니다. 과거 기록은 세션 ID가 없어 개별 표시됩니다. 이름·IP·기기 고유식별자는 저장하지 않습니다.</p>
+          <p style={{fontSize:12,color:"#687c82",lineHeight:1.6,marginBottom:0}}>기록·방문·표시 설정은 이 목록에만 적용됩니다. 같은 브라우저에서 {selectedVisitor?"전체 기간":"조회 기간 내"} 세션이 2개 이상이면 재방문, 15초 이하 세션이 3개 이상이면 짧은 반복 접속으로 표시합니다. 반복 접속만으로 이상 여부를 판단할 수 없습니다. 방문 ID가 없는 세션 {unidentified}개는 방문 수와 재방문·짧은 반복 접속 집계에서 제외합니다. 화면 이용시간은 수집 시작 이후 같은 세션에서 화면이 보였던 누적 시간입니다. 화면 잠금·다른 앱이나 탭으로 이동한 시간은 제외하며, 실제로 읽었는지까지 확인하지는 않습니다. 약 15초마다 저장하며 갑작스러운 종료나 통신 실패 시 일부 누락될 수 있습니다. 이전 기록은 미측정으로 표시합니다. 국가와 접속지역은 접속 IP 기반 추정치이며 실제 위치나 국적을 보장하지 않습니다. 과거 기록 및 위치정보가 없는 기록의 접속지역은 미확인으로 표시합니다. 질문 내용은 서비스 개선을 위해 저장되며 관리자만 조회합니다. 같은 브라우저의 여러 탭은 세션을 공유하며 30분간 활동이 없으면 새 세션이 시작됩니다. 과거 기록은 세션 ID가 없어 개별 표시됩니다. 이름·IP·기기 고유식별자는 저장하지 않습니다.</p>
         </section>
         <p style={{color:"#687c82",fontSize:12,lineHeight:1.7}}>접속 횟수는 페이지 로드 기준이며 순 방문 수가 아닙니다. 실제 기능 이용 세션은 빠른 안내·게이트 세부 동작·AI 질문·길찾기 검색·피드백 이벤트가 하나 이상 있는 세션이며, 단순 접속과 언어 변경만 있는 세션은 제외합니다. 세션 수는 실제 사람 수가 아니며, 세션 ID가 없는 과거 기록은 이벤트별로 개별 집계됩니다. 날짜·시간 차트는 수집된 전체 이벤트 수입니다. 실제 문의 감소나 해결률을 의미하지 않습니다. 통계는 수집 기능 배포 이후부터 기록됩니다.</p>
         </div>}
