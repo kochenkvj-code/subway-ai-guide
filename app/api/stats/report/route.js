@@ -113,16 +113,19 @@ export async function GET(request) {
     }
     // Apply the threshold once per session, before counting visitors, events and pages.
     // An absent measurement is different from a measured zero.
-    const filtered=url.searchParams.get("excludeShort")==="1";
-    const included=filtered?rows.filter(({session_id:id})=>
-      !id || activity[id]==null || activity[id]>=1000
-    ):rows;
-    if(filtered && visitor){
+    const excludeShort=url.searchParams.get("excludeShort")==="1";
+    const excludeMissing=url.searchParams.get("excludeMissing")==="1";
+    const included=rows.filter(({session_id:id})=>{
+      const ms=id?activity[id]:null;
+      if(ms==null)return !excludeMissing;
+      return !excludeShort||ms>=1000;
+    });
+    if(excludeShort && visitor){
       for(const id of sessionIds){
         if(activity[id]!=null && activity[id]<1000) delete activity[id];
       }
     }
-    return NextResponse.json(paged?{...summarize(included,activity,url.searchParams),end}:{ rows:included, activity }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json(paged?{...summarize(included,activity,url.searchParams),start,end}:{ rows:included, activity }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[stats/report]", error);
     const message = String(error?.message || "");

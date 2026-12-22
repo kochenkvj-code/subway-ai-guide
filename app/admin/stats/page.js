@@ -10,14 +10,7 @@ const KST = "Asia/Seoul";
 const today = () => new Date(Date.now()+9*3600000).toISOString().slice(0,10);
 const startOf = (date, days) => { const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - days); return d.toISOString().slice(0,10); };
 const shiftDate = (date, delta) => { const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0,10); };
-const changeDatePart = (date, part, value) => {
-  const [y,m,d] = date.split("-").map(Number);
-  const parts = {year:y,month:m,day:d};
-  parts[part] = Number(value);
-  const lastDay = new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate();
-  const result = [parts.year,String(parts.month).padStart(2,"0"),String(Math.min(parts.day,lastDay)).padStart(2,"0")].join("-");
-  return result > today() ? today() : result;
-};
+
 const names = {route:"길찾기",gate:"게이트 오류",fares:"승차권·교통카드",facility:"시설안내",exchange:"환전소",nearby:"출구·관광지",staff:"고객안전실",live:"실시간 열차정보",tour:"관광지 안내",timetable:"열차 시간표",found:"습득물 검색",lost:"열차 내 유실물 찾기",feedback:"역 개선 의견"};
 const langs = {ko:"한국어",en:"영어",ja:"일본어",zh:"중국어"};
 const eventLabels = {ui_action:"세부 기능",page_view:"접속",quick_menu:"빠른 안내",ai_question:"AI 질문",route_search:"길찾기",language_change:"언어 변경",feedback:"피드백"};
@@ -44,7 +37,7 @@ const groupSessions = rows => {
       return group;
     }).sort((a,b)=>new Date(eventTime(b.first))-new Date(eventTime(a.first)));
 };
-function RangeDates({start,end,onStart,onEnd}) {
+function RangeDates({start,end,onChange,disabled}) {
   const [field,setField]=useState(null);
   const [month,setMonth]=useState(start.slice(0,7));
   const limit=today();
@@ -58,21 +51,17 @@ function RangeDates({start,end,onStart,onEnd}) {
     setField(field===name?null:name);
   }
   function pick(value){
-    if(field==="start"){
-      onStart(value);
-      if(value>end)onEnd(value);
-    }else{
-      onEnd(value);
-      if(value<start)onStart(value);
-    }
+    onChange(field==="start"?value:(value<start?value:start),
+             field==="end"?value:(value>end?value:end));
     setField(null);
   }
+
   return <div style={{maxWidth:"100%",minWidth:0}}>
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
       {[[ "start","시작일",start ],[ "end","종료일",end ]].map(([name,label,value])=>
-        <button key={name} type="button" aria-expanded={field===name} onClick={()=>toggle(name,value)}
-          style={{...control,borderColor:field===name?"#087f69":"#b9cdd1",fontSize:14}}>
-          {label} <strong>{value}</strong>
+        <button key={name} type="button" disabled={disabled} aria-expanded={field===name} onClick={()=>toggle(name,value)}
+          style={{...control,borderColor:field===name?"#087f69":"#b9cdd1",fontSize:14,padding:"6px 8px"}}>
+          {label} <strong>{disabled?"…":value}</strong>
         </button>)}
     </div>
     {field&&<div role="group" aria-label={(field==="start"?"시작일":"종료일")+" 달력"}
@@ -124,21 +113,39 @@ export default function StatsPage() {
   const [questionPage,setQuestionPage] = useState(0);
   const [rawPage,setRawPage] = useState(0);
   const [excludeShort,setExcludeShort]=useState(true);
+  const [excludeMissing,setExcludeMissing]=useState(true);
+  const timeFilters={excludeShort:excludeShort?"1":"0",excludeMissing:excludeMissing?"1":"0"};
+  function changeFilter(setter,value){
+    setter(value);
+    setRawPage(0); setQuestionPage(0);
+    setReport(null); setVisitorReport(null);
+  }
   const [report,setReport]=useState(null);
   const [refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
   const [pageSize,setPageSize] = useState(25);
   const [visitorFilter,setVisitorFilter]=useState("all"),[selectedVisitor,setSelectedVisitor]=useState(null);
   const [visitorReport,setVisitorReport]=useState(null),[visitorBusy,setVisitorBusy]=useState(false),[visitorError,setVisitorError]=useState("");
   const [recordFilter,setRecordFilter] = useState("all");
-  const [period,setPeriod] = useState("day"),[date,setDate] = useState(today),[busy,setBusy] = useState(false);
+  const [busy,setBusy]=useState(false);
+  const [range,setRange]=useState(()=>({period:"day",start:today(),end:today()}));
+  const {period,start,end}=range;
+  const all=period==="all";
+  const presets=[["day","오늘",1],["yesterday","어제",1],["week","최근 7일",7],["month","최근 30일",30],["all","전체 기간",0]];
+  function choosePreset(key,days){
+    const to=key==="yesterday"?startOf(today(),1):today();
+    setRange({period:key,start:days?startOf(to,days-1):"",end:days?to:""});
+  }
+  function chooseDates(from,to){
+    setRange({period:"custom",start:from,end:to});
+  }
+  function moveDay(delta){
+    const next=shiftDate(start,delta);
+    if(next<=today())chooseDates(next,next);
+  }
   useEffect(() => { fetch("/api/stats/auth",{cache:"no-store"}).then(r=>r.json()).then(v=>setAuth(!!v.authenticated)).catch(()=>setAuth(false)); },[]);
-  const [customStart,setCustomStart]=useState(()=>startOf(today(),29));
-  const [customEnd,setCustomEnd]=useState(today);
-  const all=period==="all", custom=period==="custom";
-  const start=all?"":custom?customStart:period==="day"?date:startOf(date,period==="week"?6:29);
-  const end=all?"":custom?customEnd:date;
+
   const invalid=!all&&(!start||!end||start>end||end>today());
-  const query=new URLSearchParams({format:"summary",excludeShort:excludeShort?"1":"0",...(all?{period:"all"}:{start,end}),
+  const query=new URLSearchParams({format:"summary",...timeFilters,...(all?{period:"all"}:{start,end}),
     size:String(pageSize),page:String(selectedVisitor?0:rawPage),questions:String(selectedVisitor?0:questionPage),
     records:recordFilter,visits:visitorFilter}).toString();
   useEffect(() => {
@@ -154,13 +161,13 @@ export default function StatsPage() {
     setVisitorReport(null);setVisitorError("");
     if(!auth||!selectedVisitor){setVisitorBusy(false);return;}
     const controller=new AbortController();setVisitorBusy(true);
-    fetch("/api/stats/report?"+new URLSearchParams({visitor:selectedVisitor,excludeShort:excludeShort?"1":"0"}),{cache:"no-store",signal:controller.signal})
+    fetch("/api/stats/report?"+new URLSearchParams({visitor:selectedVisitor,...timeFilters}),{cache:"no-store",signal:controller.signal})
       .then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error||"방문 기록을 불러오지 못했습니다.");return result;})
       .then(result=>{if(!controller.signal.aborted)setVisitorReport({id:selectedVisitor,rows:result.rows||[],activity:result.activity||{}});})
       .catch(error=>{if(!controller.signal.aborted)setVisitorError(error.message);})
       .finally(()=>{if(!controller.signal.aborted)setVisitorBusy(false);});
     return()=>controller.abort();
-  },[auth,selectedVisitor,refresh,excludeShort]);
+  },[auth,selectedVisitor,refresh,excludeShort,excludeMissing]);
   const recordRows=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.rows:[]):[];
   const recordActivity=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.activity:{}):{};
   const rawSessionRows=useMemo(()=>groupSessions(recordRows),[recordRows]);
@@ -199,24 +206,40 @@ export default function StatsPage() {
       {auth===null?<p>인증 확인 중…</p>:!auth?<form onSubmit={login} style={{...card,maxWidth:420,margin:"60px auto"}}><h2 style={{marginTop:0,fontSize:18}}>관리자 로그인</h2><label htmlFor="stats-password">관리자 비밀번호</label><input id="stats-password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} style={{display:"block",width:"100%",boxSizing:"border-box",padding:12,border:"1px solid #b9c9cc",borderRadius:9,margin:"10px 0 16px"}}/><button type="submit" style={{background:"#087f69",color:"white",border:0,borderRadius:9,padding:"11px 20px",cursor:"pointer"}}>로그인</button>{error&&<p role="alert" style={{color:"#ba3333"}}>{error}</p>}</form>:<>
         <p style={{fontSize:12,color:"#667b83",lineHeight:1.7,margin:"0 0 14px"}}>통계 제외는 현재 브라우저에만 적용되며 로그아웃 후에도 유지됩니다. 다른 기기·브라우저에서는 각각 설정해 주세요. 설정 변경 후 이미 열린 챗봇 탭은 새로고침해 주세요. 과거 기록은 삭제하지 않습니다. 화면 이용시간은 화면이 보인 시간이며, 개선 전 기록은 최초 저장일 기준으로 집계됩니다.</p>
         {preferenceError&&<p role="alert" style={{color:"#ba3333"}}>{preferenceError}</p>}
-        <section style={{...card,display:"flex",flexWrap:"wrap",alignItems:"center",gap:12,marginBottom:14}}><label>조회 기준 <select value={period} onChange={e=>setPeriod(e.target.value)} style={{marginLeft:8,padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}><option value="day">일별</option><option value="week">최근 7일</option><option value="month">최근 30일</option><option value="all">전체 기간</option><option value="custom">직접 기간 설정</option></select></label>
-          {custom?<RangeDates start={customStart} end={customEnd} onStart={setCustomStart} onEnd={setCustomEnd}/>:!all&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-          <span style={{fontSize:14}}>기준 날짜</span>
-          <button type="button" aria-label="이전 날짜" onClick={()=>setDate(d=>shiftDate(d,-1))} style={{padding:"8px 11px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:"pointer"}}>‹</button>
-          <select aria-label="연도" value={Number(date.slice(0,4))} onChange={e=>setDate(d=>changeDatePart(d,"year",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:Math.max(1,Number(today().slice(0,4))-2024+1)},(_,i)=>2024+i).map(y=><option key={y} value={y}>{y}년</option>)}</select>
-          <select aria-label="월" value={Number(date.slice(5,7))} onChange={e=>setDate(d=>changeDatePart(d,"month",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:12},(_,i)=>i+1).map(m=><option key={m} value={m}>{m}월</option>)}</select>
-          <select aria-label="일" value={Number(date.slice(8,10))} onChange={e=>setDate(d=>changeDatePart(d,"day",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:new Date(Date.UTC(Number(date.slice(0,4)),Number(date.slice(5,7)),0)).getUTCDate()},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}일</option>)}</select>
-          <button type="button" aria-label="다음 날짜" disabled={date>=today()} onClick={()=>setDate(d=>shiftDate(d,1))} style={{padding:"8px 11px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:date>=today()?"not-allowed":"pointer",opacity:date>=today()?0.4:1}}>›</button>
-        </div>}
-          <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
-            <label style={{display:"inline-flex",gap:7,alignItems:"center",minHeight:40,cursor:"pointer",fontSize:14,fontWeight:600}}>
-              <input type="checkbox" checked={excludeShort} style={{width:19,height:19,accentColor:"#087f69"}}
-                onChange={e=>{setExcludeShort(e.target.checked);setRawPage(0);setQuestionPage(0);setReport(null);setVisitorReport(null);}}/>
-              1초 미만 제외
-            </label>
-            <small style={{color:"#526d73"}}>미측정 포함</small>
+        <section style={{...card,marginBottom:14,padding:14}}>
+          <div style={{display:"flex",alignItems:"flex-start",gap:12,flexWrap:"wrap"}}>
+            <div role="group" aria-label="조회 기간" style={{display:"flex",flexWrap:"wrap",gap:5}}>
+              {presets.map(([key,label,days])=>
+                <button type="button" key={key} aria-pressed={period===key}
+                  onClick={()=>choosePreset(key,days)}
+                  style={{background:period===key?"#087f69":"#f4f8f8",color:period===key?"#fff":"#28434b",
+                    border:"1px solid "+(period===key?"#087f69":"#dae5e6"),borderRadius:8,
+                    minHeight:40,padding:"6px 10px",fontSize:14,fontWeight:600,cursor:"pointer",touchAction:"manipulation"}}>
+                  {label}
+                </button>)}
+            </div>
+            <RangeDates key={period+start+end} start={all?report?.start||today():start}
+              end={all?report?.end||today():end} disabled={all&&!report} onChange={chooseDates}/>
+            {!all&&start===end&&<div style={{display:"flex",gap:5}}>
+              {[-1,1].map(delta=><button key={delta} type="button"
+                aria-label={delta<0?"이전 날짜":"다음 날짜"} disabled={delta>0&&end>=today()}
+                style={{borderRadius:8,background:"white",border:"1px solid #c8d7d9",minWidth:40,minHeight:40,fontSize:18,cursor:"pointer"}}
+                onClick={()=>moveDay(delta)}>{delta<0?"‹":"›"}</button>)}
+            </div>}
           </div>
-          <span style={{fontSize:12,color:"#667b83"}}>{invalid?"시작일과 종료일을 오늘까지 날짜 순서대로 선택해 주세요.":all?(report?.firstDay?report.firstDay+" ~ "+report.end:"최초 기록부터 오늘까지"):start+" ~ "+end}</span><button type="button" disabled={busy||invalid} onClick={()=>setRefresh(v=>v+1)}>새로고침</button><small>화면 이용시간은 조회 기간 기준 · 마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small></section>
+          <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center",marginTop:10,borderTop:"1px solid #e4eded",paddingTop:8}}>
+            {[[ "1초 미만 제외",excludeShort,setExcludeShort ],[ "미측정 제외",excludeMissing,setExcludeMissing ]].map(([label,checked,setter])=>
+              <label key={label} style={{display:"inline-flex",gap:6,alignItems:"center",minHeight:40,cursor:"pointer",fontSize:14,fontWeight:600}}>
+                <input type="checkbox" checked={checked} style={{width:19,height:19,accentColor:"#087f69",margin:0}}
+                  onChange={e=>changeFilter(setter,e.target.checked)}/>
+                {label}
+              </label>)}
+            <button type="button" disabled={busy||invalid} onClick={()=>setRefresh(v=>v+1)}
+              style={{padding:"8px 12px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:"pointer"}}>새로고침</button>
+            <small style={{color:"#526d73"}}>화면 이용시간은 조회 기간 기준 · 마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small>
+          </div>
+        </section>
+
         {error&&<p role="alert" style={{color:"#ba3333"}}>{error}</p>}{busy&&<p>통계 불러오는 중…</p>}
         {report&&!invalid&&<div aria-busy={busy} style={{opacity:busy?0.5:1,pointerEvents:busy?"none":"auto"}}>
         <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:14}}>{[["방문 수",report.visitorCount],["방문 세션 수",sessions],["접속 횟수",stats.visits],["실제 기능 이용 세션",activeSessions],["접속만 한 세션",accessOnlySessions],["빠른 안내",Object.values(stats.counts).reduce((a,b)=>a+b,0)],["AI 질문",stats.questions],["길찾기 검색",stats.routes]].map(([label,n])=><div key={label} style={card}><div style={{fontSize:12,color:"#647a82"}}>{label}</div><strong style={{display:"block",fontSize:28,marginTop:7}}>{n.toLocaleString()}</strong></div>)}</section>
