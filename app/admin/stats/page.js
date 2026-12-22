@@ -47,7 +47,7 @@ function RecordChoices({label,name,value,choices,onChange}) {
   </div>;
 }
 
-function RangeDates({start,end,onChange,disabled}) {
+function RangeDates({start,end,onChange,disabled,onMove,all}) {
   const [field,setField]=useState(null);
   const [month,setMonth]=useState(start.slice(0,7));
   const limit=today();
@@ -66,15 +66,17 @@ function RangeDates({start,end,onChange,disabled}) {
     setField(null);
   }
 
-  return <div style={{maxWidth:"100%",minWidth:0}}>
-    <div style={{display:"flex",gap:8,alignItems:"center"}}>
+  return <div className="stats-range">
+    <div className="stats-range-fields">
+      <button type="button" aria-label="이전 날짜" disabled={all} onClick={()=>onMove(-1)}>‹</button>
       {[[ "start","시작일",start ],[ "end","종료일",end ]].map(([name,label,value])=>
-        <span key={name} style={{display:"inline-flex",alignItems:"center",gap:8}}>
+        <span key={name} style={{display:"contents"}}>
         {name==="end"&&<span aria-hidden="true" style={{color:"#647a82"}}>~</span>}
         <button type="button" aria-label={label+" "+(disabled?"":value)} disabled={disabled} aria-expanded={field===name} onClick={()=>toggle(name,value)}
-          style={{...control,borderColor:field===name?"#087f69":"#b9cdd1",fontSize:14,padding:"6px 8px"}}>
+          style={{borderColor:field===name?"#087f69":"#b9cdd1"}}>
           <strong>{disabled?"…":value}</strong>
         </button></span>)}
+      <button type="button" aria-label="다음 날짜" disabled={all||end>=limit} onClick={()=>onMove(1)}>›</button>
     </div>
     {field&&<div role="group" aria-label={(field==="start"?"시작일":"종료일")+" 달력"}
       style={{marginTop:8,width:330,maxWidth:"100%",boxSizing:"border-box",border:"1px solid #c8d7d9",borderRadius:12,padding:8}}
@@ -142,7 +144,7 @@ export default function StatsPage() {
   const [range,setRange]=useState(()=>({period:"day",start:today(),end:today()}));
   const {period,start,end}=range;
   const all=period==="all";
-  const presets=[["day","오늘",1],["yesterday","어제",1],["week","최근 7일",7],["month","최근 30일",30],["all","전체 기간",0]];
+  const presets=[["day","오늘",1],["yesterday","어제",1],["week","최근 7일",7],["month","최근 30일",30],["all","전체",0]];
   function choosePreset(key,days){
     const to=key==="yesterday"?startOf(today(),1):today();
     setRange({period:key,start:days?startOf(to,days-1):"",end:days?to:""});
@@ -151,8 +153,9 @@ export default function StatsPage() {
     setRange({period:"custom",start:from,end:to});
   }
   function moveDay(delta){
-    const next=shiftDate(start,delta);
-    if(next<=today())chooseDates(next,next);
+    if(all)return;
+    const nextEnd=shiftDate(end,delta);
+    if(nextEnd<=today())chooseDates(shiftDate(start,delta),nextEnd);
   }
   useEffect(() => { fetch("/api/stats/auth",{cache:"no-store"}).then(r=>r.json()).then(v=>setAuth(!!v.authenticated)).catch(()=>setAuth(false)); },[]);
 
@@ -214,32 +217,54 @@ export default function StatsPage() {
   const logout=async()=>{await fetch("/api/stats/auth",{method:"DELETE"});setAuth(false);setReport(null);setSelectedVisitor(null);setVisitorReport(null);};
   return <main style={{minHeight:"100dvh",background:"#f5f8f8",color:"#19323a",fontFamily:"system-ui,sans-serif",padding:"24px 14px"}}>
     <div style={{maxWidth:1360,margin:"0 auto"}}>
-      <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",marginBottom:22,gap:12}}><div><h1 style={{fontSize:22,margin:0}}>지하철 AI 안내 통계</h1><p style={{color:"#667b83",fontSize:13,margin:"6px 0 0"}}>관리자 전용 · 전체 이용 기록 · 한국시간(KST) 기준</p></div>{auth&&<div style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8,flexWrap:"wrap"}}><button type="button" role="switch" aria-label="이 브라우저 통계 제외" aria-checked={analyticsExcluded===true} disabled={analyticsExcluded===null} onClick={toggleAnalyticsExcluded} title="켜면 이 브라우저의 Vercel 방문 분석과 자체 통계 수집을 제외합니다. 로그아웃 후에도 유지됩니다." style={{border:analyticsExcluded?"1px solid #16836e":"1px solid #ccd9da",background:analyticsExcluded?"#e7f5ee":"#fff",color:analyticsExcluded?"#087f69":"#526970",borderRadius:9,padding:10,cursor:"pointer",fontSize:12}}>이 브라우저 통계 제외 <strong>{analyticsExcluded===null?"확인 중":analyticsExcluded?"ON":"OFF"}</strong></button><a href="/?view=feedback" style={{color:"#087f69",fontSize:12}}>역 개선 의견함</a><button onClick={logout} style={{border:"1px solid #ccd9da",background:"#fff",borderRadius:9,padding:10,cursor:"pointer"}}>로그아웃</button></div>}</header>
+      <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",marginBottom:14,gap:12}}><div><h1 style={{fontSize:22,margin:0}}>지하철 AI 안내 통계</h1></div>{auth&&<div style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8,flexWrap:"wrap"}}><button type="button" role="switch" aria-label="이 브라우저 통계 제외" aria-checked={analyticsExcluded===true} disabled={analyticsExcluded===null} onClick={toggleAnalyticsExcluded} title="켜면 이 브라우저의 Vercel 방문 분석과 자체 통계 수집을 제외합니다. 로그아웃 후에도 유지됩니다." style={{border:analyticsExcluded?"1px solid #16836e":"1px solid #ccd9da",background:analyticsExcluded?"#e7f5ee":"#fff",color:analyticsExcluded?"#087f69":"#526970",borderRadius:9,padding:10,cursor:"pointer",fontSize:12}}>이 브라우저 통계 제외 <strong>{analyticsExcluded===null?"확인 중":analyticsExcluded?"ON":"OFF"}</strong></button><a href="/?view=feedback" style={{color:"#087f69",fontSize:12}}>역 개선 의견함</a><button onClick={logout} style={{border:"1px solid #ccd9da",background:"#fff",borderRadius:9,padding:10,cursor:"pointer"}}>로그아웃</button></div>}</header>
       {auth===null?<p>인증 확인 중…</p>:!auth?<form onSubmit={login} style={{...card,maxWidth:420,margin:"60px auto"}}><h2 style={{marginTop:0,fontSize:18}}>관리자 로그인</h2><label htmlFor="stats-password">관리자 비밀번호</label><input id="stats-password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} style={{display:"block",width:"100%",boxSizing:"border-box",padding:12,border:"1px solid #b9c9cc",borderRadius:9,margin:"10px 0 16px"}}/><button type="submit" style={{background:"#087f69",color:"white",border:0,borderRadius:9,padding:"11px 20px",cursor:"pointer"}}>로그인</button>{error&&<p role="alert" style={{color:"#ba3333"}}>{error}</p>}</form>:<>
-        <p style={{fontSize:12,color:"#667b83",lineHeight:1.7,margin:"0 0 14px"}}>통계 제외는 현재 브라우저에만 적용되며 로그아웃 후에도 유지됩니다. 다른 기기·브라우저에서는 각각 설정해 주세요. 설정 변경 후 이미 열린 챗봇 탭은 새로고침해 주세요. 과거 기록은 삭제하지 않습니다. 화면 이용시간은 화면이 보인 시간이며, 개선 전 기록은 최초 저장일 기준으로 집계됩니다.</p>
+
         {preferenceError&&<p role="alert" style={{color:"#ba3333"}}>{preferenceError}</p>}
-        <section style={{...card,marginBottom:14,padding:14}}>
-          <div style={{display:"flex",alignItems:"flex-start",gap:12,flexWrap:"wrap"}}>
-            <div role="group" aria-label="조회 기간" style={{display:"flex",flexWrap:"wrap",gap:5}}>
+        <style>{`
+          .stats-period {padding:14px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+          .stats-datebar {display:flex;align-items:flex-start;gap:12px}
+          .stats-presets,.stats-range-fields {display:grid;gap:5px;align-items:center}
+          .stats-presets {grid-template-columns:1fr 1fr 1.42fr 1.62fr 1fr;width:350px}
+          .stats-range {min-width:0;width:330px}
+          .stats-range-fields {grid-template-columns:40px minmax(0,1fr) 12px minmax(0,1fr) 40px;text-align:center}
+          .stats-datebar button {cursor:pointer;touch-action:manipulation}
+          .stats-presets button,.stats-range-fields button {box-sizing:border-box;min-width:0;min-height:42px;padding:0 2px;white-space:nowrap;appearance:none;border:1px solid #c8d7d9;border-radius:8px;background:white;color:#19323a;font:600 14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+          .stats-presets button {background:#f4f8f8}
+          .stats-presets button[aria-pressed=true] {background:#087f69;color:white;border-color:#087f69}
+          .stats-range-fields>button:first-child,.stats-range-fields>button:last-child {font-size:21px}
+          .stats-range-fields>span button {font-size:14px}
+          .stats-range-fields button:disabled {opacity:.45;cursor:default}
+          @media(max-width:750px){
+            .stats-period {padding:10px}
+            .stats-datebar {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+            .stats-presets,.stats-range {width:100%}
+            .stats-presets,.stats-range-fields {gap:4px}
+            .stats-range-fields {grid-template-columns:40px minmax(0,1fr) 10px minmax(0,1fr) 40px}
+            .stats-presets button,.stats-range-fields>span button {font-size:13px;min-height:44px}
+            .stats-range-fields>button {min-height:44px}
+          }
+          @media(max-width:359px){
+            .stats-presets,.stats-range-fields {gap:3px}
+            .stats-presets button,.stats-range-fields>span button {font-size:12px;padding:0}
+            .stats-range-fields {grid-template-columns:34px minmax(0,1fr) 10px minmax(0,1fr) 34px}
+          }
+        `}</style>
+        <section className="stats-period" style={{...card,padding:undefined,marginBottom:14}}>
+          <div className="stats-datebar">
+            <div role="group" aria-label="조회 기간" className="stats-presets">
               {presets.map(([key,label,days])=>
                 <button type="button" key={key} aria-pressed={period===key}
-                  onClick={()=>choosePreset(key,days)}
-                  style={{background:period===key?"#087f69":"#f4f8f8",color:period===key?"#fff":"#28434b",
-                    border:"1px solid "+(period===key?"#087f69":"#dae5e6"),borderRadius:8,
-                    minHeight:40,padding:"6px 10px",fontSize:14,fontWeight:600,cursor:"pointer",touchAction:"manipulation"}}>
+                  onClick={()=>choosePreset(key,days)}>
+
                   {label}
                 </button>)}
             </div>
             <RangeDates key={period+start+end} start={all?report?.start||today():start}
-              end={all?report?.end||today():end} disabled={all&&!report} onChange={chooseDates}/>
-            {!all&&start===end&&<div style={{display:"flex",gap:5}}>
-              {[-1,1].map(delta=><button key={delta} type="button"
-                aria-label={delta<0?"이전 날짜":"다음 날짜"} disabled={delta>0&&end>=today()}
-                style={{borderRadius:8,background:"white",border:"1px solid #c8d7d9",minWidth:40,minHeight:40,fontSize:18,cursor:"pointer"}}
-                onClick={()=>moveDay(delta)}>{delta<0?"‹":"›"}</button>)}
-            </div>}
+              end={all?report?.end||today():end} disabled={all&&!report} onChange={chooseDates} onMove={moveDay} all={all}/>
+
           </div>
-          <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center",marginTop:10,borderTop:"1px solid #e4eded",paddingTop:8}}>
+          <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center",marginTop:10,borderTop:"1px solid #e4eded",paddingTop:8}}>
             {[[ "0초 제외",excludeZero,setExcludeZero ],[ "미측정 제외",excludeMissing,setExcludeMissing ]].map(([label,checked,setter])=>
               <label key={label} style={{display:"inline-flex",gap:6,alignItems:"center",minHeight:40,cursor:"pointer",fontSize:14,fontWeight:600}}>
                 <input type="checkbox" checked={checked} style={{width:19,height:19,accentColor:"#087f69",margin:0}}
@@ -248,25 +273,25 @@ export default function StatsPage() {
               </label>)}
             <button type="button" disabled={busy||invalid} onClick={()=>setRefresh(v=>v+1)}
               style={{padding:"8px 12px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:"pointer"}}>새로고침</button>
-            <small style={{color:"#526d73"}}>화면 이용시간은 조회 기간 기준 · 마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small>
+            <small style={{color:"#526d73"}}>마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small>
           </div>
         </section>
 
         {error&&<p role="alert" style={{color:"#ba3333"}}>{error}</p>}{busy&&<p>통계 불러오는 중…</p>}
         {report&&!invalid&&<div aria-busy={busy} style={{opacity:busy?0.5:1,pointerEvents:busy?"none":"auto"}}>
         <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:14}}>{[["방문 수",report.visitorCount],["방문 세션 수",sessions],["접속 횟수",stats.visits],["실제 기능 이용 세션",activeSessions],["접속만 한 세션",accessOnlySessions],["빠른 안내",Object.values(stats.counts).reduce((a,b)=>a+b,0)],["AI 질문",stats.questions],["길찾기 검색",stats.routes]].map(([label,n])=><div key={label} style={card}><div style={{fontSize:12,color:"#647a82"}}>{label}</div><strong style={{display:"block",fontSize:28,marginTop:7}}>{n.toLocaleString()}</strong></div>)}</section>
-        <p style={{fontSize:12,color:"#687c82"}}>방문 수는 브라우저 ID가 있는 신규 기록 기준이며 실제 사람 수와 다를 수 있습니다. 과거 미확인 기록은 제외합니다.</p>
+
         <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,440px),1fr))",gap:14}}>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>빠른 안내 메뉴별 이용량</h2>{chart(stats.counts,names)}</div>
-          <div style={card} role="region" aria-label="세부 기능 이용 통계"><h2 style={{fontSize:16,marginTop:0}}>세부 기능 이용 통계</h2>{chart(stats.actions,UI_ACTION_LABELS)}<p style={{fontSize:11,color:"#687c82",marginBottom:0}}>선택한 기간의 버튼 조작과 통역 이용을 집계합니다. 통역 시작은 방 생성 성공, 실제 대화 시작은 방별 첫 번역·전송 성공 기준입니다. 자동 선택·갱신은 제외하며, 수집 시작 전 기록은 포함되지 않습니다.</p></div>
-          <div style={card}><h2 style={{fontSize:16,marginTop:0}}>시설별 안내 선택</h2>{chart(stats.facilities,FACILITY_LABELS)}<p style={{fontSize:11,color:"#687c82",marginBottom:0}}>세부 수집 시작 이후 기록입니다. 빠른 안내 메뉴 클릭 수와 별도로 집계합니다.</p></div>
+          <div style={card} role="region" aria-label="세부 기능 이용 통계"><h2 style={{fontSize:16,marginTop:0}}>세부 기능 이용 통계</h2>{chart(stats.actions,UI_ACTION_LABELS)}</div>
+          <div style={card}><h2 style={{fontSize:16,marginTop:0}}>시설별 안내 선택</h2>{chart(stats.facilities,FACILITY_LABELS)}</div>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>언어별 이용 이벤트</h2>{chart(stats.languages,langs)}</div>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>날짜별 이벤트 추이</h2>{timeline(stats.dates)}</div>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>시간대별 이벤트 (KST)</h2>{timeline(stats.hours,true)}</div>
         </section>
         <section style={{...card,marginBottom:14}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={{fontSize:17}}>AI 질문 기록 · {questionCount}건</h2><div><button disabled={questionPage===0} onClick={()=>setQuestionPage(p=>p-1)}>이전</button> {questionPage+1} / {Math.max(1,Math.ceil(questionCount/25))} <button disabled={(questionPage+1)*25>=questionCount} onClick={()=>setQuestionPage(p=>p+1)}>다음</button></div></div>
-          <p style={{fontSize:12,color:"#687c82"}}>{selectedVisitor?"선택한 방문의 전체 기간":"위 조회 기간 기준"} · 최신순 · 질문 시각(KST) · 과거 질문 원문은 복구할 수 없습니다.</p>
+
           <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,textAlign:"left"}}><thead><tr><th>질문 시각 (KST)</th><th>언어 / 세션</th><th>질문 내용</th></tr></thead><tbody>{aiQuestions.map(q=><tr key={q.id}><td style={{padding:"8px 4px",whiteSpace:"nowrap",verticalAlign:"top"}}>{timeKst(eventTime(q))}</td><td style={{padding:8,verticalAlign:"top"}}>{langs[q.language]||q.language}<br/>{q.session_id?.slice(0,8)||"미확인"}</td><td style={{padding:8,whiteSpace:"pre-wrap",overflowWrap:"anywhere",borderBottom:"1px solid #edf1f2"}}>{q.question||"내용 미수집 (기존 기록)"}</td></tr>)}</tbody></table>{!questionCount&&<p>해당 기간 AI 질문이 없습니다.</p>}
         </section>
         <section style={{...card,marginTop:14}}>
@@ -308,7 +333,7 @@ export default function StatsPage() {
               choices={[[10,"10개"],[25,"25개"],[50,"50개"]]}
               onChange={value=>{setPageSize(value);setRawPage(0);}}/>
           </div>
-          {selectedVisitor&&<p style={{fontSize:12,color:"#285d52"}}>이 방문 ID의 전체 기간 기록에 위 시간 필터를 적용합니다. 상단 통계·차트는 선택한 날짜 기준입니다.</p>}
+
           <div className="stats-row" style={{borderTop:"1px solid #e3eaed",paddingTop:12,marginBottom:10}}>
             <span style={{fontSize:13,color:"#526d73"}}><strong style={{color:"#087f69"}}>목록 {visibleCount.toLocaleString()}개</strong> · 최근 접속순</span>
             <div className="stats-nav" role="group" aria-label="기록 페이지 이동">
@@ -317,7 +342,7 @@ export default function StatsPage() {
               <button type="button" disabled={rawPage>=pageCount-1} onClick={()=>setRawPage(p=>Math.min(pageCount-1,p+1))}>다음</button>
             </div>
           </div>
-          {selectedVisitor&&<p style={{fontSize:12,color:'#285d52'}}>상단 날짜 조건과 관계없이 이 방문 ID의 전체 기간 기록에 위 시간 필터를 적용합니다. 상단 통계·차트는 선택한 날짜 기준입니다.</p>}
+
           {selectedVisitor&&visitorBusy&&<p role="status">방문 ID의 전체 기간 기록을 불러오는 중…</p>}
           {selectedVisitor&&visitorError&&<p role="alert">{visitorError}</p>}
           <div role="region" aria-label="접속·이용 기록 목록" tabIndex={0} style={{border:"1px solid #e3eaed",borderRadius:10,overflowX:"auto"}}>
@@ -350,9 +375,9 @@ export default function StatsPage() {
             </table>
             {!groups.length&&!(selectedVisitor&&visitorBusy)&&!visitorError&&<p style={{color:"#7a858d",fontSize:13}}>선택한 조건에 해당하는 기록이 없습니다.</p>}
           </div>
-          <p style={{fontSize:12,color:"#687c82",lineHeight:1.6,marginBottom:0}}>기록·방문·표시 설정은 이 목록에만 적용됩니다. 같은 브라우저에서 {selectedVisitor?"전체 기간":"조회 기간 내"} 세션이 2개 이상이면 재방문, 15초 이하 세션이 3개 이상이면 짧은 반복 접속으로 표시합니다. 반복 접속만으로 이상 여부를 판단할 수 없습니다. 방문 ID가 없는 세션 {unidentified}개는 방문 수와 재방문·짧은 반복 접속 집계에서 제외합니다. 화면 이용시간은 수집 시작 이후 같은 세션에서 화면이 보였던 누적 시간입니다. 화면 잠금·다른 앱이나 탭으로 이동한 시간은 제외하며, 실제로 읽었는지까지 확인하지는 않습니다. 약 15초마다 저장하며 갑작스러운 종료나 통신 실패 시 일부 누락될 수 있습니다. 이전 기록은 미측정으로 표시합니다. 국가와 접속지역은 접속 IP 기반 추정치이며 실제 위치나 국적을 보장하지 않습니다. 과거 기록 및 위치정보가 없는 기록의 접속지역은 미확인으로 표시합니다. 질문 내용은 서비스 개선을 위해 저장되며 관리자만 조회합니다. 같은 브라우저의 여러 탭은 세션을 공유하며 30분간 활동이 없으면 새 세션이 시작됩니다. 과거 기록은 세션 ID가 없어 개별 표시됩니다. 이름·IP·기기 고유식별자는 저장하지 않습니다.</p>
+
         </section>
-        <p style={{color:"#687c82",fontSize:12,lineHeight:1.7}}>접속 횟수는 페이지 로드 기준이며 순 방문 수가 아닙니다. 실제 기능 이용 세션은 빠른 안내·게이트 세부 동작·AI 질문·길찾기 검색·피드백 이벤트가 하나 이상 있는 세션이며, 단순 접속과 언어 변경만 있는 세션은 제외합니다. 세션 수는 실제 사람 수가 아니며, 세션 ID가 없는 과거 기록은 이벤트별로 개별 집계됩니다. 날짜·시간 차트는 수집된 전체 이벤트 수입니다. 실제 문의 감소나 해결률을 의미하지 않습니다. 통계는 수집 기능 배포 이후부터 기록됩니다.</p>
+
         </div>}
       </>}
     </div>
