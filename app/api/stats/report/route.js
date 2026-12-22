@@ -111,7 +111,18 @@ export async function GET(request) {
     for(let i=0;i<sessionIds.length;i+=800){
       await Promise.all([0,200,400,600].filter(n=>i+n<sessionIds.length).map(n=>loadActivity(i+n)));
     }
-    return NextResponse.json(paged?{...summarize(rows,activity,url.searchParams),end}:{ rows, activity }, { headers: { "Cache-Control": "private, no-store" } });
+    // Apply the threshold once per session, before counting visitors, events and pages.
+    // An absent measurement is different from a measured zero.
+    const filtered=url.searchParams.get("excludeShort")==="1";
+    const included=filtered?rows.filter(({session_id:id})=>
+      !id || activity[id]==null || activity[id]>=1000
+    ):rows;
+    if(filtered && visitor){
+      for(const id of sessionIds){
+        if(activity[id]!=null && activity[id]<1000) delete activity[id];
+      }
+    }
+    return NextResponse.json(paged?{...summarize(included,activity,url.searchParams),end}:{ rows:included, activity }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[stats/report]", error);
     const message = String(error?.message || "");

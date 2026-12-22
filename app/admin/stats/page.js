@@ -7,8 +7,7 @@ import {visitorSummaries} from "../../lib/visitor-stats";
 import { getStationByCode } from "../../lib/station-master";
 
 const KST = "Asia/Seoul";
-const dateKst = (value) => new Intl.DateTimeFormat("en-CA", { timeZone: KST, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
-const today = () => dateKst(Date.now());
+const today = () => new Date(Date.now()+9*3600000).toISOString().slice(0,10);
 const startOf = (date, days) => { const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - days); return d.toISOString().slice(0,10); };
 const shiftDate = (date, delta) => { const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0,10); };
 const changeDatePart = (date, part, value) => {
@@ -45,6 +44,64 @@ const groupSessions = rows => {
       return group;
     }).sort((a,b)=>new Date(eventTime(b.first))-new Date(eventTime(a.first)));
 };
+function RangeDates({start,end,onStart,onEnd}) {
+  const [field,setField]=useState(null);
+  const [month,setMonth]=useState(start.slice(0,7));
+  const limit=today();
+  const [y,m]=month.split("-").map(Number);
+  const offset=new Date(Date.UTC(y,m-1,1)).getUTCDay();
+  const count=new Date(Date.UTC(y,m,0)).getUTCDate();
+  const move=delta=>setMonth(new Date(Date.UTC(y,m-1+delta,1)).toISOString().slice(0,7));
+  const control={background:"#fff",color:"#19323a",border:"1px solid #b9cdd1",borderRadius:8,minHeight:40,padding:"6px 10px",cursor:"pointer",touchAction:"manipulation"};
+  function toggle(name,value){
+    setMonth(value.slice(0,7));
+    setField(field===name?null:name);
+  }
+  function pick(value){
+    if(field==="start"){
+      onStart(value);
+      if(value>end)onEnd(value);
+    }else{
+      onEnd(value);
+      if(value<start)onStart(value);
+    }
+    setField(null);
+  }
+  return <div style={{maxWidth:"100%",minWidth:0}}>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      {[[ "start","시작일",start ],[ "end","종료일",end ]].map(([name,label,value])=>
+        <button key={name} type="button" aria-expanded={field===name} onClick={()=>toggle(name,value)}
+          style={{...control,borderColor:field===name?"#087f69":"#b9cdd1",fontSize:14}}>
+          {label} <strong>{value}</strong>
+        </button>)}
+    </div>
+    {field&&<div role="group" aria-label={(field==="start"?"시작일":"종료일")+" 달력"}
+      style={{marginTop:8,width:330,maxWidth:"100%",boxSizing:"border-box",border:"1px solid #c8d7d9",borderRadius:12,padding:8}}
+      onKeyDown={e=>{if(e.key==="Escape")setField(null);}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}}>
+        <button type="button" style={control} aria-label="이전 달" onClick={()=>move(-1)}>‹</button>
+        <strong aria-live="polite">{y}년 {m}월</strong>
+        <button type="button" style={{...control,opacity:month>=limit.slice(0,7)?0.35:1}} aria-label="다음 달" disabled={month>=limit.slice(0,7)} onClick={()=>move(1)}>›</button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:2}}>
+        {Array.from("일월화수목금토",day=><span key={day} style={{fontSize:12,textAlign:"center",padding:4,color:"#526d73"}}>{day}</span>)}
+        {Array.from({length:count},(_,i)=>{
+          const value=month+"-"+String(i+1).padStart(2,"0");
+          const selected=value===(field==="start"?start:end);
+          const future=value>limit;
+          return <button type="button" key={value} aria-label={value} aria-pressed={selected} disabled={future} onClick={()=>pick(value)}
+            style={{...control,gridColumnStart:i===0?offset+1:undefined,padding:0,fontSize:15,border:0,
+              background:selected?"#087f69":value>=start&&value<=end?"#e1f4ef":"#fff",
+              color:selected?"white":future?"#acbac0":"#19323a"}}>{i+1}</button>;
+        })}
+      </div>
+      <div style={{display:"flex",justifyContent:"space-between",marginTop:6}}>
+        <button type="button" style={control} onClick={()=>pick(limit)}>오늘</button>
+        <button type="button" style={control} onClick={()=>setField(null)}>닫기</button>
+      </div>
+    </div>}
+  </div>;
+}
 export default function StatsPage() {
   const [auth,setAuth] = useState(null),[password,setPassword] = useState(""),[error,setError] = useState("");
   const [analyticsExcluded,setAnalyticsExcluded] = useState(null);
@@ -66,6 +123,7 @@ export default function StatsPage() {
   };
   const [questionPage,setQuestionPage] = useState(0);
   const [rawPage,setRawPage] = useState(0);
+  const [excludeShort,setExcludeShort]=useState(true);
   const [report,setReport]=useState(null);
   const [refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
   const [pageSize,setPageSize] = useState(25);
@@ -80,7 +138,7 @@ export default function StatsPage() {
   const start=all?"":custom?customStart:period==="day"?date:startOf(date,period==="week"?6:29);
   const end=all?"":custom?customEnd:date;
   const invalid=!all&&(!start||!end||start>end||end>today());
-  const query=new URLSearchParams({format:"summary",...(all?{period:"all"}:{start,end}),
+  const query=new URLSearchParams({format:"summary",excludeShort:excludeShort?"1":"0",...(all?{period:"all"}:{start,end}),
     size:String(pageSize),page:String(selectedVisitor?0:rawPage),questions:String(selectedVisitor?0:questionPage),
     records:recordFilter,visits:visitorFilter}).toString();
   useEffect(() => {
@@ -96,13 +154,13 @@ export default function StatsPage() {
     setVisitorReport(null);setVisitorError("");
     if(!auth||!selectedVisitor){setVisitorBusy(false);return;}
     const controller=new AbortController();setVisitorBusy(true);
-    fetch("/api/stats/report?"+new URLSearchParams({visitor:selectedVisitor}),{cache:"no-store",signal:controller.signal})
+    fetch("/api/stats/report?"+new URLSearchParams({visitor:selectedVisitor,excludeShort:excludeShort?"1":"0"}),{cache:"no-store",signal:controller.signal})
       .then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error||"방문 기록을 불러오지 못했습니다.");return result;})
       .then(result=>{if(!controller.signal.aborted)setVisitorReport({id:selectedVisitor,rows:result.rows||[],activity:result.activity||{}});})
       .catch(error=>{if(!controller.signal.aborted)setVisitorError(error.message);})
       .finally(()=>{if(!controller.signal.aborted)setVisitorBusy(false);});
     return()=>controller.abort();
-  },[auth,selectedVisitor,refresh]);
+  },[auth,selectedVisitor,refresh,excludeShort]);
   const recordRows=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.rows:[]):[];
   const recordActivity=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.activity:{}):{};
   const rawSessionRows=useMemo(()=>groupSessions(recordRows),[recordRows]);
@@ -142,17 +200,23 @@ export default function StatsPage() {
         <p style={{fontSize:12,color:"#667b83",lineHeight:1.7,margin:"0 0 14px"}}>통계 제외는 현재 브라우저에만 적용되며 로그아웃 후에도 유지됩니다. 다른 기기·브라우저에서는 각각 설정해 주세요. 설정 변경 후 이미 열린 챗봇 탭은 새로고침해 주세요. 과거 기록은 삭제하지 않습니다. 화면 이용시간은 화면이 보인 시간이며, 개선 전 기록은 최초 저장일 기준으로 집계됩니다.</p>
         {preferenceError&&<p role="alert" style={{color:"#ba3333"}}>{preferenceError}</p>}
         <section style={{...card,display:"flex",flexWrap:"wrap",alignItems:"center",gap:12,marginBottom:14}}><label>조회 기준 <select value={period} onChange={e=>setPeriod(e.target.value)} style={{marginLeft:8,padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}><option value="day">일별</option><option value="week">최근 7일</option><option value="month">최근 30일</option><option value="all">전체 기간</option><option value="custom">직접 기간 설정</option></select></label>
-          {custom?<div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-            <label>시작일 <input type="date" value={customStart} max={today()} onChange={e=>setCustomStart(e.target.value)} style={{padding:8,borderRadius:8,border:"1px solid #c8d7d9"}}/></label>
-            <label>종료일 <input type="date" value={customEnd} max={today()} onChange={e=>setCustomEnd(e.target.value)} style={{padding:8,borderRadius:8,border:"1px solid #c8d7d9"}}/></label>
-          </div>:!all&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+          {custom?<RangeDates start={customStart} end={customEnd} onStart={setCustomStart} onEnd={setCustomEnd}/>:!all&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
           <span style={{fontSize:14}}>기준 날짜</span>
           <button type="button" aria-label="이전 날짜" onClick={()=>setDate(d=>shiftDate(d,-1))} style={{padding:"8px 11px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:"pointer"}}>‹</button>
           <select aria-label="연도" value={Number(date.slice(0,4))} onChange={e=>setDate(d=>changeDatePart(d,"year",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:Math.max(1,Number(today().slice(0,4))-2024+1)},(_,i)=>2024+i).map(y=><option key={y} value={y}>{y}년</option>)}</select>
           <select aria-label="월" value={Number(date.slice(5,7))} onChange={e=>setDate(d=>changeDatePart(d,"month",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:12},(_,i)=>i+1).map(m=><option key={m} value={m}>{m}월</option>)}</select>
           <select aria-label="일" value={Number(date.slice(8,10))} onChange={e=>setDate(d=>changeDatePart(d,"day",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:new Date(Date.UTC(Number(date.slice(0,4)),Number(date.slice(5,7)),0)).getUTCDate()},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}일</option>)}</select>
           <button type="button" aria-label="다음 날짜" disabled={date>=today()} onClick={()=>setDate(d=>shiftDate(d,1))} style={{padding:"8px 11px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:date>=today()?"not-allowed":"pointer",opacity:date>=today()?0.4:1}}>›</button>
-        </div>}<span style={{fontSize:12,color:"#667b83"}}>{invalid?"시작일과 종료일을 오늘까지 날짜 순서대로 선택해 주세요.":all?(report?.firstDay?report.firstDay+" ~ "+report.end:"최초 기록부터 오늘까지"):start+" ~ "+end}</span><button type="button" disabled={busy||invalid} onClick={()=>setRefresh(v=>v+1)}>새로고침</button><small>화면 이용시간은 조회 기간 기준 · 마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small></section>
+        </div>}
+          <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+            <label style={{display:"inline-flex",gap:7,alignItems:"center",minHeight:40,cursor:"pointer",fontSize:14,fontWeight:600}}>
+              <input type="checkbox" checked={excludeShort} style={{width:19,height:19,accentColor:"#087f69"}}
+                onChange={e=>{setExcludeShort(e.target.checked);setRawPage(0);setQuestionPage(0);setReport(null);setVisitorReport(null);}}/>
+              1초 미만 제외
+            </label>
+            <small style={{color:"#526d73"}}>미측정 포함</small>
+          </div>
+          <span style={{fontSize:12,color:"#667b83"}}>{invalid?"시작일과 종료일을 오늘까지 날짜 순서대로 선택해 주세요.":all?(report?.firstDay?report.firstDay+" ~ "+report.end:"최초 기록부터 오늘까지"):start+" ~ "+end}</span><button type="button" disabled={busy||invalid} onClick={()=>setRefresh(v=>v+1)}>새로고침</button><small>화면 이용시간은 조회 기간 기준 · 마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small></section>
         {error&&<p role="alert" style={{color:"#ba3333"}}>{error}</p>}{busy&&<p>통계 불러오는 중…</p>}
         {report&&!invalid&&<div aria-busy={busy} style={{opacity:busy?0.5:1,pointerEvents:busy?"none":"auto"}}>
         <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:14}}>{[["방문 수",report.visitorCount],["방문 세션 수",sessions],["접속 횟수",stats.visits],["실제 기능 이용 세션",activeSessions],["접속만 한 세션",accessOnlySessions],["빠른 안내",Object.values(stats.counts).reduce((a,b)=>a+b,0)],["AI 질문",stats.questions],["길찾기 검색",stats.routes]].map(([label,n])=><div key={label} style={card}><div style={{fontSize:12,color:"#647a82"}}>{label}</div><strong style={{display:"block",fontSize:28,marginTop:7}}>{n.toLocaleString()}</strong></div>)}</section>
@@ -187,7 +251,7 @@ export default function StatsPage() {
             <span>브라우저 기준 · {selectedVisitor?"전체 기간":"조회 기간 내"} 2개 이상 세션이면 재방문 · 15초 이하 세션 3회 이상이면 짧은 반복 접속</span>
           </div>
           <p style={{fontSize:11,color:'#687c82'}}>반복 접속은 이상 접속 판정이 아닙니다. 방문 ID 없는 과거 기록 {unidentified}개 세션은 방문 수·방문 조건 필터에서 제외됩니다. 같은 브라우저의 여러 탭을 공유하며, 30분간 활동이 없으면 새 세션이 시작됩니다.</p>
-          {selectedVisitor&&<p style={{fontSize:12,color:'#285d52'}}>상단 날짜 조건과 관계없이 이 방문 ID의 전체 기록을 표시합니다. 상단 통계·차트는 선택한 날짜 기준입니다.</p>}
+          {selectedVisitor&&<p style={{fontSize:12,color:'#285d52'}}>상단 날짜 조건과 관계없이 이 방문 ID의 전체 기간 기록에 위 시간 필터를 적용합니다. 상단 통계·차트는 선택한 날짜 기준입니다.</p>}
           {selectedVisitor&&visitorBusy&&<p role="status">방문 ID의 전체 기간 기록을 불러오는 중…</p>}
           {selectedVisitor&&visitorError&&<p role="alert">{visitorError}</p>}
           <div role="region" aria-label="접속·이용 기록 목록" tabIndex={0} style={{border:"1px solid #e3eaed",borderRadius:10,overflowX:"auto"}}>
