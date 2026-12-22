@@ -18,7 +18,7 @@ const isFunctionalEvent = (e) => ["quick_menu","ai_question","route_search","fee
 const gateActions = {e01:"E-01 카드 중복",e03:"E-03 하차 처리 누락",e04:"E-04 승차 처리 누락",e05:"E-05 이용시간 초과",e06:"E-06 카드 사용 불가",e14:"E-14 잔액 부족",e33:"E-33 당역 재승차",e44:"E-44 당역 재하차",opposite:"반대편 승강장",unknown:"오류 코드 모름",another:"다른 오류 선택",office:"고객안전실 위치",details_open:"오류 상세 안내 보기",location_diagram_open:"게이트 위치 그림 보기"};
 const eventTime = e => e.occurred_at || e.created_at;
 const baseStationLabel = context => {const code=typeof context==="string"&&context.startsWith("station:")?context.slice(8):"";const st=getStationByCode(code);return st?st.line+"호선 "+st.names.ko:null;};
-const screenTime = ms => { if(ms == null)return "미측정"; const seconds=Math.floor(ms/1000); return seconds<1?"1초 미만":[seconds>=3600?Math.floor(seconds/3600)+"시간":"",seconds>=60?Math.floor(seconds%3600/60)+"분":"",seconds%60?seconds%60+"초":""].filter(Boolean).join(" "); };
+const screenTime = ms => { if(ms == null)return "미측정"; if(ms===0)return "0초"; if(ms<1000)return (ms/1000).toFixed(3)+"초"; const seconds=Math.floor(ms/1000); return [seconds>=3600?Math.floor(seconds/3600)+"시간":"",seconds>=60?Math.floor(seconds%3600/60)+"분":"",seconds%60?seconds%60+"초":""].filter(Boolean).join(" "); };
 const countryLabels = {KR:"한국",JP:"일본",HK:"홍콩",SG:"싱가포르",US:"미국",CN:"중국",TW:"대만"};
 const timeKst = (value) => new Intl.DateTimeFormat("ko-KR",{timeZone:KST,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date(value));
 const card = {background:"#fff",border:"1px solid #dce5e9",borderRadius:14,padding:18};
@@ -112,9 +112,9 @@ export default function StatsPage() {
   };
   const [questionPage,setQuestionPage] = useState(0);
   const [rawPage,setRawPage] = useState(0);
-  const [excludeShort,setExcludeShort]=useState(true);
+  const [excludeZero,setExcludeZero]=useState(true);
   const [excludeMissing,setExcludeMissing]=useState(true);
-  const timeFilters={excludeShort:excludeShort?"1":"0",excludeMissing:excludeMissing?"1":"0"};
+  const timeFilters={excludeZero:excludeZero?"1":"0",excludeMissing:excludeMissing?"1":"0"};
   function changeFilter(setter,value){
     setter(value);
     setRawPage(0); setQuestionPage(0);
@@ -167,7 +167,7 @@ export default function StatsPage() {
       .catch(error=>{if(!controller.signal.aborted)setVisitorError(error.message);})
       .finally(()=>{if(!controller.signal.aborted)setVisitorBusy(false);});
     return()=>controller.abort();
-  },[auth,selectedVisitor,refresh,excludeShort,excludeMissing]);
+  },[auth,selectedVisitor,refresh,excludeZero,excludeMissing]);
   const recordRows=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.rows:[]):[];
   const recordActivity=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.activity:{}):{};
   const rawSessionRows=useMemo(()=>groupSessions(recordRows),[recordRows]);
@@ -228,7 +228,7 @@ export default function StatsPage() {
             </div>}
           </div>
           <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center",marginTop:10,borderTop:"1px solid #e4eded",paddingTop:8}}>
-            {[[ "1초 미만 제외",excludeShort,setExcludeShort ],[ "미측정 제외",excludeMissing,setExcludeMissing ]].map(([label,checked,setter])=>
+            {[[ "0초 제외",excludeZero,setExcludeZero ],[ "미측정 제외",excludeMissing,setExcludeMissing ]].map(([label,checked,setter])=>
               <label key={label} style={{display:"inline-flex",gap:6,alignItems:"center",minHeight:40,cursor:"pointer",fontSize:14,fontWeight:600}}>
                 <input type="checkbox" checked={checked} style={{width:19,height:19,accentColor:"#087f69",margin:0}}
                   onChange={e=>changeFilter(setter,e.target.checked)}/>

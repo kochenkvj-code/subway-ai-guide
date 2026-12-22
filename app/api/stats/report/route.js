@@ -113,16 +113,18 @@ export async function GET(request) {
     }
     // Apply the threshold once per session, before counting visitors, events and pages.
     // An absent measurement is different from a measured zero.
-    const excludeShort=url.searchParams.get("excludeShort")==="1";
+    // Older open tabs still send excludeShort for their one-second filter.
+    const minMs=url.searchParams.get("excludeZero")==="1"?1:
+      url.searchParams.get("excludeShort")==="1"?1000:0;
     const excludeMissing=url.searchParams.get("excludeMissing")==="1";
     const included=rows.filter(({session_id:id})=>{
       const ms=id?activity[id]:null;
       if(ms==null)return !excludeMissing;
-      return !excludeShort||ms>=1000;
+      return ms>=minMs;
     });
-    if(excludeShort && visitor){
+    if(minMs && visitor){
       for(const id of sessionIds){
-        if(activity[id]!=null && activity[id]<1000) delete activity[id];
+        if(activity[id]!=null && activity[id]<minMs) delete activity[id];
       }
     }
     return NextResponse.json(paged?{...summarize(included,activity,url.searchParams),start,end}:{ rows:included, activity }, { headers: { "Cache-Control": "private, no-store" } });
