@@ -90,7 +90,7 @@ export default function StatsPage() {
     setBusy(true);setError("");setUpdatedAt(null);
     fetch("/api/stats/report?"+query,{signal:controller.signal,cache:"no-store"}).then(async r=>{if(!r.ok){const v=await r.json().catch(()=>({}));throw Error(v.error||"통계 조회에 실패했습니다.");}return r.json();}).then(v=>{if(active){setReport(v);setUpdatedAt(Date.now());}}).catch(e=>{if(active){setReport(null);setError(e.message);}}).finally(()=>{if(active)setBusy(false);});
     return ()=>{active=false;controller.abort();};
-  },[auth,query,invalid,refresh]);
+  },[auth,query,invalid,refresh,period]);
   useEffect(()=>{setRawPage(0);setQuestionPage(0);setSelectedVisitor(null);setReport(null);},[period,start,end]);
   useEffect(()=>{
     setVisitorReport(null);setVisitorError("");
