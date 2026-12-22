@@ -66,23 +66,32 @@ export default function StatsPage() {
   };
   const [questionPage,setQuestionPage] = useState(0);
   const [rawPage,setRawPage] = useState(0);
-  const [activity,setActivity] = useState({});
+  const [report,setReport]=useState(null);
   const [refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
   const [pageSize,setPageSize] = useState(25);
   const [visitorFilter,setVisitorFilter]=useState("all"),[selectedVisitor,setSelectedVisitor]=useState(null);
   const [visitorReport,setVisitorReport]=useState(null),[visitorBusy,setVisitorBusy]=useState(false),[visitorError,setVisitorError]=useState("");
   const [recordFilter,setRecordFilter] = useState("all");
-  const [period,setPeriod] = useState("day"),[date,setDate] = useState(today),[rows,setRows] = useState([]),[busy,setBusy] = useState(false);
+  const [period,setPeriod] = useState("day"),[date,setDate] = useState(today),[busy,setBusy] = useState(false);
   useEffect(() => { fetch("/api/stats/auth",{cache:"no-store"}).then(r=>r.json()).then(v=>setAuth(!!v.authenticated)).catch(()=>setAuth(false)); },[]);
-  const start = period==="day"?date:startOf(date,period==="week"?6:29);
+  const [customStart,setCustomStart]=useState(()=>startOf(today(),29));
+  const [customEnd,setCustomEnd]=useState(today);
+  const all=period==="all", custom=period==="custom";
+  const start=all?"":custom?customStart:period==="day"?date:startOf(date,period==="week"?6:29);
+  const end=all?"":custom?customEnd:date;
+  const invalid=!all&&(!start||!end||start>end||end>today());
+  const query=new URLSearchParams({format:"summary",...(all?{period:"all"}:{start,end}),
+    size:String(pageSize),page:String(selectedVisitor?0:rawPage),questions:String(selectedVisitor?0:questionPage),
+    records:recordFilter,visits:visitorFilter}).toString();
   useEffect(() => {
-    if (!auth) return;
+    if(!auth||invalid){setReport(null);setBusy(false);setError("");return;}
+    const controller=new AbortController();
     let active=true;
-    setBusy(true);setError("");
-    fetch("/api/stats/report?"+new URLSearchParams({start,end:date}),{cache:"no-store"}).then(async r=>{if(!r.ok){const v=await r.json().catch(()=>({}));throw Error(v.error||"통계 조회에 실패했습니다.");}return r.json();}).then(v=>{if(active){setRows(v.rows||[]);setActivity(v.activity||{});setUpdatedAt(Date.now());}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});
-    return ()=>{active=false;};
-  },[auth,start,date,refresh]);
-  useEffect(()=>{setRawPage(0);setQuestionPage(0);},[start,date]);
+    setBusy(true);setError("");setUpdatedAt(null);
+    fetch("/api/stats/report?"+query,{signal:controller.signal,cache:"no-store"}).then(async r=>{if(!r.ok){const v=await r.json().catch(()=>({}));throw Error(v.error||"통계 조회에 실패했습니다.");}return r.json();}).then(v=>{if(active){setReport(v);setUpdatedAt(Date.now());}}).catch(e=>{if(active){setReport(null);setError(e.message);}}).finally(()=>{if(active)setBusy(false);});
+    return ()=>{active=false;controller.abort();};
+  },[auth,query,invalid,refresh]);
+  useEffect(()=>{setRawPage(0);setQuestionPage(0);setSelectedVisitor(null);setReport(null);},[period,start,end]);
   useEffect(()=>{
     setVisitorReport(null);setVisitorError("");
     if(!auth||!selectedVisitor){setVisitorBusy(false);return;}
@@ -94,17 +103,17 @@ export default function StatsPage() {
       .finally(()=>{if(!controller.signal.aborted)setVisitorBusy(false);});
     return()=>controller.abort();
   },[auth,selectedVisitor,refresh]);
-  const recordRows=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.rows:[]):rows;
-  const recordActivity=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.activity:{}):activity;
+  const recordRows=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.rows:[]):[];
+  const recordActivity=selectedVisitor?(visitorReport?.id===selectedVisitor?visitorReport.activity:{}):{};
   const rawSessionRows=useMemo(()=>groupSessions(recordRows),[recordRows]);
   const rawVisitors=useMemo(()=>visitorSummaries(rawSessionRows,recordActivity),[rawSessionRows,recordActivity]);
-  const rawActiveSessions=rawSessionRows.filter(g=>g.events.some(isFunctionalEvent)).length;
-  const aiQuestions = useMemo(()=>recordRows.filter(r=>r.event_type==="ai_question").sort((a,b)=>new Date(eventTime(b))-new Date(eventTime(a))),[recordRows]);
-  const sessionRows = useMemo(()=>groupSessions(rows),[rows]);
-  const activeSessions = useMemo(() => sessionRows.filter(group => group.events.some(isFunctionalEvent)).length, [sessionRows]);
-  const accessOnlySessions = sessionRows.length - activeSessions;
-  const visitors=useMemo(()=>visitorSummaries(sessionRows,activity),[sessionRows,activity]);
-  const unidentified=sessionRows.filter(g=>!g.events.some(e=>e.visitor_id)).length;
+  const rawActiveSessions=selectedVisitor?rawSessionRows.filter(g=>g.events.some(isFunctionalEvent)).length:report?.activeSessions||0;
+  const visitorQuestions = useMemo(()=>recordRows.filter(r=>r.event_type==="ai_question").sort((a,b)=>new Date(eventTime(b))-new Date(eventTime(a))),[recordRows]);
+  const aiQuestions=selectedVisitor?visitorQuestions.slice(questionPage*25,(questionPage+1)*25):report?.aiQuestions||[];
+  const questionCount=selectedVisitor?visitorQuestions.length:report?.stats.questions||0;
+  const activeSessions=report?.activeSessions||0,sessions=report?.sessions||0;
+  const accessOnlySessions=sessions-activeSessions,unidentified=report?.unidentified||0;
+
   const visibleSessions=useMemo(()=>rawSessionRows.filter(group=>{
     if(recordFilter==='functional'&&!group.events.some(isFunctionalEvent)||recordFilter==='accessOnly'&&group.events.some(isFunctionalEvent))return false;
     const id=group.events.find(e=>e.visitor_id)?.visitor_id,visitor=rawVisitors.get(id);
@@ -112,44 +121,41 @@ export default function StatsPage() {
     return visitorFilter==='all'||visitorFilter==='repeat'&&visitor?.sessions>=2||visitorFilter==='short'&&visitor?.shortSessions>=3;
   }),[rawSessionRows,recordFilter,selectedVisitor,visitorFilter,rawVisitors]);
   useEffect(()=>setRawPage(0),[visitorFilter,selectedVisitor]);
-  const pageCount = Math.max(1,Math.ceil(visibleSessions.length/pageSize));
-  const stats=useMemo(()=>{
-    const counts={},facilities={},languages={},hours={},dates={},actions={};let visits=0,questions=0,routes=0,feedback=0,solved=0;
-    for(const r of rows){const d=dateKst(eventTime(r));const h=new Intl.DateTimeFormat("en-GB",{timeZone:KST,hour:"2-digit",hourCycle:"h23"}).format(new Date(eventTime(r)));dates[d]=(dates[d]||0)+1;hours[h]=(hours[h]||0)+1;
-      if(r.event_type==="page_view"&&r.event_name==="visit")visits++;
-      if(r.event_type==="ai_question")questions++;
-      if(r.event_type==="route_search"&&r.event_name==="request")routes++;
-      if(r.event_type==="quick_menu"){if(r.event_name==="facility"&&isFacilityContext(r.context))facilities[r.context]=(facilities[r.context]||0)+1;else counts[r.event_name]=(counts[r.event_name]||0)+1;}
-      if(r.event_type==="ui_action"&&Object.hasOwn(UI_ACTION_LABELS,r.event_name))actions[r.event_name]=(actions[r.event_name]||0)+1;
-      if(r.event_type==="feedback"){feedback++;if(r.event_name==="solved")solved++;}
-      if(r.event_type==="page_view"&&r.event_name==="visit"||r.event_type==="quick_menu"||r.event_type==="ai_question")languages[r.language]=(languages[r.language]||0)+1;
-    }
-    return {visits,questions,routes,counts,facilities,languages,hours,dates,actions,feedback,solved};
-  },[rows]);
+  useEffect(()=>setQuestionPage(0),[selectedVisitor]);
+  const visibleCount=selectedVisitor?visibleSessions.length:report?.visibleCount||0;
+  const groups=selectedVisitor?visibleSessions.slice(rawPage*pageSize,(rawPage+1)*pageSize):report?.groups||[];
+  const pageCount=Math.max(1,Math.ceil(visibleCount/pageSize));
+  const stats=report?.stats;
+
   const chart=(data,labels)=>{const entries=Object.entries(data).sort((a,b)=>labels?b[1]-a[1]:a[0].localeCompare(b[0]));const max=Math.max(1,...entries.map(x=>x[1]));return entries.length?<div style={{display:"grid",gap:10}}>{entries.map(([key,value])=><div key={key} style={{display:"grid",gridTemplateColumns:"110px 1fr 42px",alignItems:"center",gap:10,fontSize:13}}><span>{labels?.[key]||key}</span><div style={{height:12,borderRadius:8,background:"#edf4f3",overflow:"hidden"}}><div style={{height:"100%",width:(value/max*100)+"%",background:"#16836e",borderRadius:8}}/></div><strong style={{textAlign:"right"}}>{value}</strong></div>)}</div>:<p style={{color:"#7a858d"}}>해당 기간 기록이 없습니다.</p>;};
   const timeline=(data, hourly=false)=>{
     const entries=hourly?Array.from({length:24},(_,h)=>[String(h).padStart(2,"0"),data[String(h).padStart(2,"0")]||0]):Object.entries(data).sort((a,b)=>a[0].localeCompare(b[0]));
     const max=Math.max(1,...entries.map(([,n])=>n));
-    return entries.length?<div style={{display:"flex",alignItems:"flex-end",gap:4,height:130,paddingTop:14}}>{entries.map(([key,n],i)=><div key={key} title={(hourly?key+"시":key)+" · "+n+"건"} style={{flex:1,minWidth:0,textAlign:"center"}}><div style={{fontSize:10,color:"#526d73",height:16}}>{n||""}</div><div style={{height:Math.max(2,n/max*85),background:n?"#16836e":"#e8efee",borderRadius:"4px 4px 0 0"}}/><div style={{height:18,fontSize:10,color:"#647a82",whiteSpace:"nowrap"}}>{hourly?(i%3===0?key+"시":""):(entries.length<=7||i%5===0?key.slice(5):"")}</div></div>)}</div>:<p>해당 기간 기록이 없습니다.</p>;
+    return entries.length?<div style={{display:"flex",alignItems:"flex-end",overflowX:"auto",gap:4,height:145,paddingTop:14}}>{entries.map(([key,n],i)=><div key={key} title={(hourly?key+"시":key)+" · "+n+"건"} style={{flex:1,minWidth:hourly?10:32,textAlign:"center"}}><div style={{fontSize:10,color:"#526d73",height:16}}>{n||""}</div><div style={{height:Math.max(2,n/max*85),background:n?"#16836e":"#e8efee",borderRadius:"4px 4px 0 0"}}/><div style={{height:18,fontSize:10,color:"#647a82",whiteSpace:"nowrap"}}>{hourly?(i%3===0?key+"시":""):(entries.length<=7||i%5===0?key.slice(5):"")}</div></div>)}</div>:<p>해당 기간 기록이 없습니다.</p>;
   };
   const login=async(e)=>{e.preventDefault();setError("");try{const r=await fetch("/api/stats/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});const j=await r.json();if(!r.ok)throw Error(j.error||"로그인 실패");setPassword("");setAuth(true);}catch(e){setError(e.message);}};
-  const logout=async()=>{await fetch("/api/stats/auth",{method:"DELETE"});setAuth(false);setRows([]);};
+  const logout=async()=>{await fetch("/api/stats/auth",{method:"DELETE"});setAuth(false);setReport(null);setSelectedVisitor(null);setVisitorReport(null);};
   return <main style={{minHeight:"100dvh",background:"#f5f8f8",color:"#19323a",fontFamily:"system-ui,sans-serif",padding:"24px 14px"}}>
     <div style={{maxWidth:1360,margin:"0 auto"}}>
       <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",marginBottom:22,gap:12}}><div><h1 style={{fontSize:22,margin:0}}>지하철 AI 안내 통계</h1><p style={{color:"#667b83",fontSize:13,margin:"6px 0 0"}}>관리자 전용 · 전체 이용 기록 · 한국시간(KST) 기준</p></div>{auth&&<div style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8,flexWrap:"wrap"}}><button type="button" role="switch" aria-label="이 브라우저 통계 제외" aria-checked={analyticsExcluded===true} disabled={analyticsExcluded===null} onClick={toggleAnalyticsExcluded} title="켜면 이 브라우저의 Vercel 방문 분석과 자체 통계 수집을 제외합니다. 로그아웃 후에도 유지됩니다." style={{border:analyticsExcluded?"1px solid #16836e":"1px solid #ccd9da",background:analyticsExcluded?"#e7f5ee":"#fff",color:analyticsExcluded?"#087f69":"#526970",borderRadius:9,padding:10,cursor:"pointer",fontSize:12}}>이 브라우저 통계 제외 <strong>{analyticsExcluded===null?"확인 중":analyticsExcluded?"ON":"OFF"}</strong></button><a href="/?view=feedback" style={{color:"#087f69",fontSize:12}}>역 개선 의견함</a><button onClick={logout} style={{border:"1px solid #ccd9da",background:"#fff",borderRadius:9,padding:10,cursor:"pointer"}}>로그아웃</button></div>}</header>
       {auth===null?<p>인증 확인 중…</p>:!auth?<form onSubmit={login} style={{...card,maxWidth:420,margin:"60px auto"}}><h2 style={{marginTop:0,fontSize:18}}>관리자 로그인</h2><label htmlFor="stats-password">관리자 비밀번호</label><input id="stats-password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} style={{display:"block",width:"100%",boxSizing:"border-box",padding:12,border:"1px solid #b9c9cc",borderRadius:9,margin:"10px 0 16px"}}/><button type="submit" style={{background:"#087f69",color:"white",border:0,borderRadius:9,padding:"11px 20px",cursor:"pointer"}}>로그인</button>{error&&<p role="alert" style={{color:"#ba3333"}}>{error}</p>}</form>:<>
         <p style={{fontSize:12,color:"#667b83",lineHeight:1.7,margin:"0 0 14px"}}>통계 제외는 현재 브라우저에만 적용되며 로그아웃 후에도 유지됩니다. 다른 기기·브라우저에서는 각각 설정해 주세요. 설정 변경 후 이미 열린 챗봇 탭은 새로고침해 주세요. 과거 기록은 삭제하지 않습니다. 화면 이용시간은 화면이 보인 시간이며, 개선 전 기록은 최초 저장일 기준으로 집계됩니다.</p>
         {preferenceError&&<p role="alert" style={{color:"#ba3333"}}>{preferenceError}</p>}
-        <section style={{...card,display:"flex",flexWrap:"wrap",alignItems:"center",gap:12,marginBottom:14}}><label>조회 기준 <select value={period} onChange={e=>setPeriod(e.target.value)} style={{marginLeft:8,padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}><option value="day">일별</option><option value="week">최근 7일</option><option value="month">최근 30일</option></select></label><div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+        <section style={{...card,display:"flex",flexWrap:"wrap",alignItems:"center",gap:12,marginBottom:14}}><label>조회 기준 <select value={period} onChange={e=>setPeriod(e.target.value)} style={{marginLeft:8,padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}><option value="day">일별</option><option value="week">최근 7일</option><option value="month">최근 30일</option><option value="all">전체 기간</option><option value="custom">직접 기간 설정</option></select></label>
+          {custom?<div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+            <label>시작일 <input type="date" value={customStart} max={today()} onChange={e=>setCustomStart(e.target.value)} style={{padding:8,borderRadius:8,border:"1px solid #c8d7d9"}}/></label>
+            <label>종료일 <input type="date" value={customEnd} max={today()} onChange={e=>setCustomEnd(e.target.value)} style={{padding:8,borderRadius:8,border:"1px solid #c8d7d9"}}/></label>
+          </div>:!all&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
           <span style={{fontSize:14}}>기준 날짜</span>
           <button type="button" aria-label="이전 날짜" onClick={()=>setDate(d=>shiftDate(d,-1))} style={{padding:"8px 11px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:"pointer"}}>‹</button>
           <select aria-label="연도" value={Number(date.slice(0,4))} onChange={e=>setDate(d=>changeDatePart(d,"year",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:Math.max(1,Number(today().slice(0,4))-2024+1)},(_,i)=>2024+i).map(y=><option key={y} value={y}>{y}년</option>)}</select>
           <select aria-label="월" value={Number(date.slice(5,7))} onChange={e=>setDate(d=>changeDatePart(d,"month",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:12},(_,i)=>i+1).map(m=><option key={m} value={m}>{m}월</option>)}</select>
           <select aria-label="일" value={Number(date.slice(8,10))} onChange={e=>setDate(d=>changeDatePart(d,"day",e.target.value))} style={{padding:9,borderRadius:8,border:"1px solid #c8d7d9"}}>{Array.from({length:new Date(Date.UTC(Number(date.slice(0,4)),Number(date.slice(5,7)),0)).getUTCDate()},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}일</option>)}</select>
           <button type="button" aria-label="다음 날짜" disabled={date>=today()} onClick={()=>setDate(d=>shiftDate(d,1))} style={{padding:"8px 11px",background:"#fff",border:"1px solid #c8d7d9",borderRadius:8,cursor:date>=today()?"not-allowed":"pointer",opacity:date>=today()?0.4:1}}>›</button>
-        </div><span style={{fontSize:12,color:"#667b83"}}>{start} ~ {date}</span><button type="button" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>새로고침</button><small>화면 이용시간은 조회 기간 기준 · 마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small></section>
+        </div>}<span style={{fontSize:12,color:"#667b83"}}>{invalid?"시작일과 종료일을 오늘까지 날짜 순서대로 선택해 주세요.":all?(report?.firstDay?report.firstDay+" ~ "+report.end:"최초 기록부터 오늘까지"):start+" ~ "+end}</span><button type="button" disabled={busy||invalid} onClick={()=>setRefresh(v=>v+1)}>새로고침</button><small>화면 이용시간은 조회 기간 기준 · 마지막 갱신 {updatedAt?timeKst(updatedAt):"—"}</small></section>
         {error&&<p role="alert" style={{color:"#ba3333"}}>{error}</p>}{busy&&<p>통계 불러오는 중…</p>}
-        <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:14}}>{[["방문 수",visitors.size],["방문 세션 수",sessionRows.length],["접속 횟수",stats.visits],["실제 기능 이용 세션",activeSessions],["접속만 한 세션",accessOnlySessions],["빠른 안내",Object.values(stats.counts).reduce((a,b)=>a+b,0)],["AI 질문",stats.questions],["길찾기 검색",stats.routes]].map(([label,n])=><div key={label} style={card}><div style={{fontSize:12,color:"#647a82"}}>{label}</div><strong style={{display:"block",fontSize:28,marginTop:7}}>{n.toLocaleString()}</strong></div>)}</section>
+        {report&&!invalid&&<div aria-busy={busy} style={{opacity:busy?0.5:1,pointerEvents:busy?"none":"auto"}}>
+        <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12,marginBottom:14}}>{[["방문 수",report.visitorCount],["방문 세션 수",sessions],["접속 횟수",stats.visits],["실제 기능 이용 세션",activeSessions],["접속만 한 세션",accessOnlySessions],["빠른 안내",Object.values(stats.counts).reduce((a,b)=>a+b,0)],["AI 질문",stats.questions],["길찾기 검색",stats.routes]].map(([label,n])=><div key={label} style={card}><div style={{fontSize:12,color:"#647a82"}}>{label}</div><strong style={{display:"block",fontSize:28,marginTop:7}}>{n.toLocaleString()}</strong></div>)}</section>
         <p style={{fontSize:12,color:"#687c82"}}>방문 수는 브라우저 ID가 있는 신규 기록 기준이며 실제 사람 수와 다를 수 있습니다. 과거 미확인 기록은 제외합니다.</p>
         <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,440px),1fr))",gap:14}}>
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>빠른 안내 메뉴별 이용량</h2>{chart(stats.counts,names)}</div>
@@ -160,13 +166,13 @@ export default function StatsPage() {
           <div style={card}><h2 style={{fontSize:16,marginTop:0}}>시간대별 이벤트 (KST)</h2>{timeline(stats.hours,true)}</div>
         </section>
         <section style={{...card,marginBottom:14}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={{fontSize:17}}>AI 질문 기록 · {aiQuestions.length}건</h2><div><button disabled={questionPage===0} onClick={()=>setQuestionPage(p=>p-1)}>이전</button> {questionPage+1} / {Math.max(1,Math.ceil(aiQuestions.length/25))} <button disabled={(questionPage+1)*25>=aiQuestions.length} onClick={()=>setQuestionPage(p=>p+1)}>다음</button></div></div>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={{fontSize:17}}>AI 질문 기록 · {questionCount}건</h2><div><button disabled={questionPage===0} onClick={()=>setQuestionPage(p=>p-1)}>이전</button> {questionPage+1} / {Math.max(1,Math.ceil(questionCount/25))} <button disabled={(questionPage+1)*25>=questionCount} onClick={()=>setQuestionPage(p=>p+1)}>다음</button></div></div>
           <p style={{fontSize:12,color:"#687c82"}}>{selectedVisitor?"선택한 방문의 전체 기간":"위 조회 기간 기준"} · 최신순 · 질문 시각(KST) · 과거 질문 원문은 복구할 수 없습니다.</p>
-          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,textAlign:"left"}}><thead><tr><th>질문 시각 (KST)</th><th>언어 / 세션</th><th>질문 내용</th></tr></thead><tbody>{aiQuestions.slice(questionPage*25,(questionPage+1)*25).map(q=><tr key={q.id}><td style={{padding:"8px 4px",whiteSpace:"nowrap",verticalAlign:"top"}}>{timeKst(eventTime(q))}</td><td style={{padding:8,verticalAlign:"top"}}>{langs[q.language]||q.language}<br/>{q.session_id?.slice(0,8)||"미확인"}</td><td style={{padding:8,whiteSpace:"pre-wrap",overflowWrap:"anywhere",borderBottom:"1px solid #edf1f2"}}>{q.question||"내용 미수집 (기존 기록)"}</td></tr>)}</tbody></table>{!aiQuestions.length&&<p>해당 기간 AI 질문이 없습니다.</p>}
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,textAlign:"left"}}><thead><tr><th>질문 시각 (KST)</th><th>언어 / 세션</th><th>질문 내용</th></tr></thead><tbody>{aiQuestions.map(q=><tr key={q.id}><td style={{padding:"8px 4px",whiteSpace:"nowrap",verticalAlign:"top"}}>{timeKst(eventTime(q))}</td><td style={{padding:8,verticalAlign:"top"}}>{langs[q.language]||q.language}<br/>{q.session_id?.slice(0,8)||"미확인"}</td><td style={{padding:8,whiteSpace:"pre-wrap",overflowWrap:"anywhere",borderBottom:"1px solid #edf1f2"}}>{q.question||"내용 미수집 (기존 기록)"}</td></tr>)}</tbody></table>{!questionCount&&<p>해당 기간 AI 질문이 없습니다.</p>}
         </section>
         <section style={{...card,marginTop:14}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:12}}>
-            <div><h2 style={{fontSize:16,margin:0}}>접속·이용 기록 (Raw Data)</h2><p style={{fontSize:12,color:"#687c82",margin:"5px 0 0"}}>{selectedVisitor?"선택한 방문의 전체 기간":"조회 기간 내"} {rawSessionRows.length.toLocaleString()}개 세션 기록 · 기능 이용 {rawActiveSessions.toLocaleString()}개 · 목록 {visibleSessions.length.toLocaleString()}개 · 최근 접속순 · {pageSize}개씩 표시</p></div>
+            <div><h2 style={{fontSize:16,margin:0}}>접속·이용 기록 (Raw Data)</h2><p style={{fontSize:12,color:"#687c82",margin:"5px 0 0"}}>{selectedVisitor?"선택한 방문의 전체 기간":"조회 기간 내"} {(selectedVisitor?rawSessionRows.length:sessions).toLocaleString()}개 세션 기록 · 기능 이용 {rawActiveSessions.toLocaleString()}개 · 목록 {visibleCount.toLocaleString()}개 · 최근 접속순 · {pageSize}개씩 표시</p></div>
             <div style={{display:"flex",alignItems:"center",gap:8,fontSize:13}}>
               <label>기록 <select aria-label="기록 필터" value={recordFilter} onChange={e=>{setRecordFilter(e.target.value);setRawPage(0);}} style={{padding:7,border:"1px solid #ccd9da",borderRadius:8,background:"#fff"}}><option value="functional">기능 이용만</option><option value="all">전체 기록</option><option value="accessOnly">접속·언어 변경만</option></select></label>
               <label>표시 <select aria-label="페이지당 기록 수" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setRawPage(0);}} style={{padding:7,border:"1px solid #ccd9da",borderRadius:8,background:"#fff"}}>{[10,25,50].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
@@ -187,11 +193,11 @@ export default function StatsPage() {
           <div role="region" aria-label="접속·이용 기록 목록" tabIndex={0} style={{border:"1px solid #e3eaed",borderRadius:10,overflowX:"auto"}}>
             <table style={{width:"100%",borderCollapse:"separate",borderSpacing:0,fontSize:12,textAlign:"left"}}>
               <thead><tr>{["접속시간 (KST)","국가","접속지역","기기 / 환경","활동 내역 (시간순)"].map(h=><th key={h} style={{padding:"10px 9px",borderBottom:"1px solid #dce5e9",color:"#61777f",whiteSpace:"nowrap",background:"#f1f6f6"}}>{h}</th>)}</tr></thead>
-              <tbody>{visibleSessions.slice(rawPage*pageSize,(rawPage+1)*pageSize).map((group,rowIndex)=>{
-                const r=group.first;const visitorId=group.events.find(e=>e.visitor_id)?.visitor_id;const visitor=rawVisitors.get(visitorId);
+              <tbody>{groups.map((group,rowIndex)=>{
+                const r=group.events[0];const visitorId=group.events.find(e=>e.visitor_id)?.visitor_id;const visitor=selectedVisitor?rawVisitors.get(visitorId):group.visitor;
                 const functional = group.events.some(isFunctionalEvent);
                 return <tr key={group.key} style={{background:rowIndex%2?"#f8fbfb":"#fff"}}>
-                  <td style={{padding:"7px 9px",borderBottom:"1px solid #edf1f2",whiteSpace:"nowrap",verticalAlign:"top"}}>{timeKst(eventTime(r))} <span style={{fontSize:10,color:functional?"#087f69":"#8b9398"}}>· {functional?"기능 이용":"접속만"}</span><div style={{color:"#819096",marginTop:3,fontSize:11}}>{visitorId?<><button type="button" title={visitorId+' · 클릭하면 이 방문의 전체 기간 기록 표시'} onClick={()=>{setVisitorFilter('all');setRecordFilter('all');setSelectedVisitor(visitorId);}} style={{border:'1px solid #bfd8cd',borderRadius:5,background:'#eef6f1',color:'#285d43',fontSize:11,cursor:'pointer'}}>방문 {visitorId.slice(0,8)}</button><span> · {selectedVisitor?"전체 기간":"조회 기간"} {visitor?.sessions||0}개 세션</span><br/></>:<>방문 미확인<br/></>}{r.session_id?"세션 "+r.session_id.slice(0,8):"이전 기록"} · {group.events.length}개 활동 · 화면 이용 {screenTime(recordActivity[r.session_id])}</div></td>
+                  <td style={{padding:"7px 9px",borderBottom:"1px solid #edf1f2",whiteSpace:"nowrap",verticalAlign:"top"}}>{timeKst(eventTime(r))} <span style={{fontSize:10,color:functional?"#087f69":"#8b9398"}}>· {functional?"기능 이용":"접속만"}</span><div style={{color:"#819096",marginTop:3,fontSize:11}}>{visitorId?<><button type="button" title={visitorId+' · 클릭하면 이 방문의 전체 기간 기록 표시'} onClick={()=>{setVisitorFilter('all');setRecordFilter('all');setSelectedVisitor(visitorId);}} style={{border:'1px solid #bfd8cd',borderRadius:5,background:'#eef6f1',color:'#285d43',fontSize:11,cursor:'pointer'}}>방문 {visitorId.slice(0,8)}</button><span> · {selectedVisitor?"전체 기간":"조회 기간"} {visitor?.sessions||0}개 세션</span><br/></>:<>방문 미확인<br/></>}{r.session_id?"세션 "+r.session_id.slice(0,8):"이전 기록"} · {group.events.length}개 활동 · 화면 이용 {screenTime(selectedVisitor?recordActivity[r.session_id]:group.duration)}</div></td>
                   <td style={{padding:"7px 9px",borderBottom:"1px solid #edf1f2",whiteSpace:"nowrap",verticalAlign:"top"}}>{countryLabels[r.country]||r.country||"미확인"}</td>
                   <td style={{padding:"7px 9px",borderBottom:"1px solid #edf1f2",whiteSpace:"nowrap",verticalAlign:"top"}} title="IP 기반 추정 위치 · 실제 접속 위치와 다를 수 있습니다.">{group.events.find(e=>e.ip_region)?.ip_region||"미확인"}</td>
                   <td style={{padding:"7px 9px",borderBottom:"1px solid #edf1f2",whiteSpace:"nowrap",verticalAlign:"top"}}>{r.device_type||"미확인"}<div style={{color:"#819096",marginTop:4,whiteSpace:"nowrap"}}>{[r.os_type,r.browser].filter(Boolean).join(" · ")||"미확인"}</div></td>
@@ -212,11 +218,12 @@ export default function StatsPage() {
                 </tr>;
               })}</tbody>
             </table>
-            {!visibleSessions.length&&!(selectedVisitor&&visitorBusy)&&!visitorError&&<p style={{color:"#7a858d",fontSize:13}}>선택한 조건에 해당하는 기록이 없습니다.</p>}
+            {!groups.length&&!(selectedVisitor&&visitorBusy)&&!visitorError&&<p style={{color:"#7a858d",fontSize:13}}>선택한 조건에 해당하는 기록이 없습니다.</p>}
           </div>
           <p style={{fontSize:12,color:"#687c82",lineHeight:1.6,marginBottom:0}}>목록은 기본적으로 기능 이용 세션만 표시합니다. 전체 기록과 상단 통계는 그대로 보존됩니다. 화면 이용시간은 수집 시작 이후 같은 세션에서 화면이 보였던 누적 시간입니다. 화면 잠금·다른 앱이나 탭으로 이동한 시간은 제외하며, 실제로 읽었는지까지 확인하지는 않습니다. 약 15초마다 저장하며 갑작스러운 종료나 통신 실패 시 일부 누락될 수 있습니다. 이전 기록은 미측정으로 표시합니다. 국가와 접속지역은 접속 IP 기반 추정치이며 실제 위치나 국적을 보장하지 않습니다. 과거 기록 및 위치정보가 없는 기록의 접속지역은 미확인으로 표시합니다. 질문 내용은 서비스 개선을 위해 저장되며 관리자만 조회합니다. 기록은 페이지를 새로 열 때 생성되는 임시 익명 세션별로 묶습니다. 과거 기록은 세션 ID가 없어 개별 표시됩니다. 이름·IP·기기 고유식별자는 저장하지 않습니다.</p>
         </section>
         <p style={{color:"#687c82",fontSize:12,lineHeight:1.7}}>접속 횟수는 페이지 로드 기준이며 순 방문 수가 아닙니다. 실제 기능 이용 세션은 빠른 안내·게이트 세부 동작·AI 질문·길찾기 검색·피드백 이벤트가 하나 이상 있는 세션이며, 단순 접속과 언어 변경만 있는 세션은 제외합니다. 세션 수는 실제 사람 수가 아니며, 세션 ID가 없는 과거 기록은 이벤트별로 개별 집계됩니다. 날짜·시간 차트는 수집된 전체 이벤트 수입니다. 실제 문의 감소나 해결률을 의미하지 않습니다. 통계는 수집 기능 배포 이후부터 기록됩니다.</p>
+        </div>}
       </>}
     </div>
   </main>;
