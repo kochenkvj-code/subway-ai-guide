@@ -134,10 +134,10 @@ export default function StatsPage() {
   }
   const [report,setReport]=useState(null);
   const [refresh,setRefresh]=useState(0),[updatedAt,setUpdatedAt]=useState(null);
-  const [pageSize,setPageSize] = useState(25);
+  const [pageSize,setPageSize] = useState(50);
   const [visitorFilter,setVisitorFilter]=useState("all"),[selectedVisitor,setSelectedVisitor]=useState(null);
   const [visitorReport,setVisitorReport]=useState(null),[visitorBusy,setVisitorBusy]=useState(false),[visitorError,setVisitorError]=useState("");
-  const [recordFilter,setRecordFilter] = useState("all");
+  const [recordFilter,setRecordFilter] = useState("functional");
   const [busy,setBusy]=useState(false);
   const [range,setRange]=useState(()=>({period:"day",start:today(),end:today()}));
   const {period,start,end}=range;
