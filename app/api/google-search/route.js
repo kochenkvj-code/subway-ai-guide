@@ -342,6 +342,8 @@ export async function POST(request) {
   try {
     if (Number(request.headers.get("content-length") || 0)>65536) return json({ok:false,error:"요청이 너무 큽니다."},413);
     const body = await request.json().catch(() => null);
+    // The comparison lab shares this endpoint with normal passenger chat.
+    if (body?.labMode != null) return json({ ok: false, error: "Not found" }, 404);
     if (!body || typeof body.question !== "string" || !body.question.trim()) {
       return json({ ok: false, error: "질문을 입력해 주세요." }, 400);
     }
